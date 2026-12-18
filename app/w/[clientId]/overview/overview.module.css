@@ -1,0 +1,126 @@
+.dashboard {
+  --inset: clamp(16px, 1.8vw, 26px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+.panel, .metrics {
+  min-width: 0;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.panel { padding: 20px var(--inset); }
+.attention { background: var(--surface); }
+.heading, .updated, .note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.heading { justify-content: space-between; gap: 14px; }
+.heading h2 { margin: 0; line-height: 1.25; }
+.heading > a { flex: none; min-width: 120px; }
+.dashboard .attention a { min-height: 44px; }
+.updated, .note { color: var(--muted); font-size: 14px; }
+.updated { flex-wrap: wrap; gap: 5px; padding-block: 4px; }
+.updated svg { margin-right: 3px; }
+.note { margin: 12px 0 0; }
+.attention .note { margin-top: 6px; }
+.note svg { flex: none; color: var(--green); }
+.rows { list-style: none; margin: 16px 0 0; padding: 0; }
+.rows > li { padding: 16px 0; border-top: 1px solid var(--line); }
+.rows > li:last-child { padding-bottom: 0; }
+.action {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(210px, 240px);
+  align-items: center;
+  gap: 16px;
+}
+.action > a { justify-self: stretch; }
+.rows > li > div > div + div { margin-top: 4px; }
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin: 0;
+  gap: 1px;
+  background: var(--line);
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.metrics > div {
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: 6px;
+  padding: 18px var(--inset);
+  background: var(--surface);
+}
+.metrics dt { font-size: 15px; line-height: 1.3; }
+.metrics dd { margin: 0; }
+.metrics dd:first-of-type { font-size: 34px; line-height: 1.2; letter-spacing: -.035em; }
+.metrics dd:last-child { font-size: 13px; color: var(--muted); line-height: 1.4; }
+.project {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.45fr) repeat(2, minmax(82px, .75fr)) 18px;
+  align-items: center;
+  gap: 18px;
+  padding-block: 16px;
+  border-top: 1px solid var(--line);
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+.project > :is(:nth-child(3), :nth-child(4)) { text-align: center; }
+.project > svg, .progress, .labels { color: var(--muted); }
+.labels { border: none; padding-bottom: 10px; font-size: 13px; }
+.project:last-child { padding-bottom: 0; }
+.progress { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.progress > :first-child { flex: 1; min-width: 30px; }
+.name { font-size: 16px; }
+.name, .project > svg { transition: color .18s; }
+.project:is(:hover, :focus-visible) :is(.name, svg) { color: var(--action); }
+.split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: inherit; }
+
+@media (min-width: 761px) {
+  .unit {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
+}
+@media (max-width: 1160px) {
+  .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .dashboard { gap: 14px; }
+  .panel { padding-block: 16px; }
+  .split, .action { grid-template-columns: minmax(0, 1fr); }
+  .action { gap: 12px; }
+  .updated { font-size: 13px; padding: 0; }
+  .heading h2 { font-size: 18px; }
+  .heading > a { min-width: 112px; }
+  .labels { display: none; }
+  .labels + .project { margin-top: 14px; }
+  .project {
+    grid-template-columns: auto 1fr 18px;
+    gap: 8px 16px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .name { grid-column: 1 / 3; color: var(--ink); }
+  .progress { grid-column: 1 / -1; }
+  .project > svg { grid-column: 3; grid-row: 1; }
+  .project > :nth-child(3) { grid-column: 1; }
+  .project > :nth-child(4) { grid-column: 2 / -1; text-align: left; }
+}
+@media (max-width: 580px) {
+  .attention .heading { flex-direction: column; align-items: stretch; }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metrics > div { padding: 14px; }
+  .metrics dt { font-size: 14px; }
+  .metrics dd:first-of-type { font-size: 30px; }
+}
+@media (max-width: 370px) {
+  .heading { gap: 10px; }
+  .heading > a { min-width: 0; }
+  .heading > a > svg { display: none; }
+  .metrics > div { padding-inline: 11px; }
+}

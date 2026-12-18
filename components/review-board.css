@@ -1,0 +1,60 @@
+/* Portal bindings for files/app/review/review.css. Keep the board inside the authenticated shell. */
+.review-board.rv {
+  --signal:var(--action);
+  --line:color-mix(in srgb,var(--ink) 15%,transparent);
+  --muted:color-mix(in srgb,var(--ink) 72%,var(--surface));
+  background:var(--surface);color:var(--ink);font:14px/1.45 var(--sans);
+  min-width:0;--sweep:cubic-bezier(.16,1,.3,1);
+}
+.review-board :is(.rv-icon,.rv-thumb,.rv-entry,.rv-resolve,.rv-place) {
+  border:0;background:transparent;color:inherit;padding:0;cursor:pointer;
+}
+.review-board .rv-thumb {margin:0;gap:6px}
+.review-board .rv-filename {font-size:13px}
+.review-board .rv-count {color:white}
+.review-board .rv-entry {padding:15px 17px;border-bottom:1px solid var(--line)}
+.review-board .rv-entry:hover,.review-board .rv-icon:not(:disabled):hover {background:var(--surface-2)}
+.review-board .rv-entry>.comment-text {display:block;margin-top:10px}
+.review-board .rv-entry .small {margin-left:auto;font-size:11px;text-align:right}
+.review-board .rv-meta span {color:var(--muted);text-transform:capitalize}
+.review-board .rv-meta b {color:var(--action)}
+.review-board .rv-work {background:var(--bg)}
+.review-board .rv-canvas {background:radial-gradient(var(--line) .75px,transparent 1px) center/17px 17px}
+.review-board .rv-tools {background:var(--surface)}
+.review-board .rv-tools span {color:var(--muted)}
+.review-board .rv-place {display:flex;align-items:center;gap:6px;color:var(--action);margin-right:auto;min-height:40px}
+.review-board .rv-grid {height:clamp(490px,calc(100svh - 280px),800px);grid-template-columns:clamp(118px,10vw,152px) minmax(0,1fr) clamp(312px,26vw,390px)}
+.review-board .rv-pin {cursor:pointer}
+.review-board .rv-new {pointer-events:none}
+.review-board .rv-panel-head h2,.review-board .rv-rail h2 {font-size:17px}
+.review-board .rv-panel-head select,.review-board .rv-resolve {font:13px var(--sans);background:var(--surface-2);color:var(--ink);padding:8px 10px;border-radius:5px}
+.review-board .rv-error {color:var(--danger)}
+.pin-coordinates {grid-template-columns:1fr 1fr}
+.pin-form,.pin-discussion {padding:14px}
+.pin-form fieldset {margin:0;padding:0;border:0}
+.pin-form fieldset label {display:block;padding:4px 0}
+.pin-form textarea.input {min-height:95px}
+.pin-discussion .spread {gap:6px}
+.pin-discussion .list {overscroll-behavior:contain}
+.review-board .rv-pin[aria-pressed=true],.review-board .rv-new {color:#170916}
+.pin {position:absolute;transform:translate(-50%,-50%);border-radius:5px;padding:4px 8px;background:#ff79af;color:#170916;border:2px solid white;font:13px var(--mono)}
+@media(min-width:901px) {
+ .review-board[data-rail=false] .rv-grid {grid-template-columns:minmax(0,1fr) clamp(320px,28vw,400px)}
+}
+@media(max-width:900px) {
+ .review-board .rv-grid {height:auto;grid-template-columns:110px minmax(0,1fr)}
+ .review-board[data-rail=false] .rv-grid {grid-template-columns:minmax(0,1fr)}
+ .review-board .rv-panel {min-height:0}
+ .review-board .rv-panel .pin-form,.review-board .rv-panel .pin-discussion {max-height:none}
+ .review-board .rv-panel {scroll-margin-top:100px}
+}
+@media(max-width:650px) {
+ .review-board .rv-grid {display:flex}
+ .review-board .rv-grid .rv-work {height:clamp(320px,51svh,510px)}
+ .review-board .rv-pin {font-size:12px}
+ .review-board .rv-place {gap:2px;font-size:12px}
+ .review-board .rv-tools .rv-icon {width:32px}
+ .review-board .rv-panel-head {padding:0 10px}
+ .review-board .rv-tools span {max-width:80px}
+ .review-board .rv-panel .pin-form {max-height:390px}
+}

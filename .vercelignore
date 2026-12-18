@@ -1,0 +1,21 @@
+# Never upload secrets, local data or test output to Vercel.
+.env
+.env.*
+.data/
+node_modules/
+.next/
+.agents/
+.taste-skill/
+test-results/
+playwright-report/
+*.tsbuildinfo
+# Not needed to build or run the site.
+tests/
+references/
+Post 21/
+Post 22/
+Post 23/
+scripts/
+db/
+*.md
+!README.md

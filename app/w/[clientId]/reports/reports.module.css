@@ -1,0 +1,58 @@
+.intro { margin: -6px 0 22px; color: var(--muted); }
+.filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(158px, 195px)) minmax(0, 1fr);
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.filters > label { min-width: 0; }
+.filters :is(input, select) { min-width: 0; min-height: 44px; }
+.summary, .stats, .columns { display: grid; gap: 16px; }
+.summary { font-variant-numeric: tabular-nums; grid-template-columns: minmax(0, 1fr); }
+.summary section, .stats > div { padding: clamp(16px, 1.65vw, 24px); }
+.stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.stats > div {
+  grid-template-rows: subgrid;
+  grid-row: span 3;
+  row-gap: 8px;
+}
+.stats strong { font-size: clamp(23px, 2vw, 32px); font-weight: 400; letter-spacing: -.04em; line-height: 1.18; }
+.summary small { color: var(--muted); font-size: 13px; }
+.columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.index { display: flex; align-items: center; gap: 16px; margin-block: 22px; }
+.ring, .ring span { display: grid; place-items: center; border-radius: 50%; }
+.ring { flex: none; width: 76px; height: 76px; }
+.ring span { width: 64px; height: 64px; background: var(--surface); font-size: 22px; }
+.index strong { display: block; font-weight: 500; font-size: 17px; margin-bottom: 4px; }
+.rate { margin-top: 16px; font-size: 14px; }
+.rate > div:first-child { gap: 3px 12px; margin-bottom: 7px; }
+.delivery { display: flex; flex-direction: column; gap: 12px; }
+.delivery h2 { margin: 0; }
+.delivery ul { flex: 1; }
+.delivery li { flex-wrap: nowrap; }
+.delivery li strong { font-size: 26px; font-weight: 400; }
+.delivery a { align-self: flex-start; }
+.notes { font-size: 14px; color: var(--muted); }
+.notes summary { cursor: pointer; width: fit-content; }
+.notes summary:hover { color: var(--action); }
+@media(max-width:940px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media(max-width:760px) {
+  .columns { grid-template-columns: minmax(0, 1fr); }
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filters > label:last-child { grid-column: 1 / -1; }
+  .filters input { padding-inline: 6px; }
+  .summary, .stats, .columns { gap: 12px; }
+  .delivery a { align-self: stretch; }
+  .stats > div { padding: 14px; font-size: 14px; }
+}
+@media(max-width:365px) {
+  .filters { grid-template-columns: minmax(0, 1fr); }
+  .stats strong { font-size: 20px; }
+  .stats > div { padding: 11px; }
+}
+@media print {
+  .columns, .stats > div { break-inside: avoid; }
+  .filters { display: none; }
+}

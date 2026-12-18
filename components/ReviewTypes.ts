@@ -1,0 +1,3 @@
+export type Slide = { slide_no: number; file_id: string; filename: string; mime: string };
+export type Pin = { id: string; slide_no: number; x: number; y: number; category: string; number: number; thread_id: string; body: string; author: string; message_count: number; created_at:string; status_revision:number; mentioned:boolean };
+export type Version = { id: string; seq: number; status: string; caption: string; change_note: string; created_at: string; published_at: string | null; review_due_at: string | null; submitted_by: string; reviewer_name: string | null; slides: Slide[]; pins: Pin[]; decision: { outcome: string; note: string; decided_at: string; decided_by: string; pin_ids: string[] } | null; assignedToMe: boolean; thread_id: string | null };

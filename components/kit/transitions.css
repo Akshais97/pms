@@ -1,0 +1,36 @@
+/* Copied from Marketerp/files/app/dashboard/dashboard.css (view transition only) by scripts/sync-kit.mjs (selectors scoped). Do not edit; re-run npm run kit:sync. */
+.kit-view[data-phase="exit"]{position:absolute;inset:0 0 auto;pointer-events:none;}
+@property --reveal{ syntax:"<percentage>"; initial-value:100%; inherits:false; }
+@keyframes lines{
+  0% {--reveal:0%; opacity:0}
+  30% {--reveal:3%; opacity:1}
+  45% {--reveal:3%; opacity:1}
+  100% {--reveal:100%; opacity:1}
+}
+@keyframes grow-panel{
+  from {clip-path:inset(0 100% 100% 0 round 5px)}
+  to {clip-path:inset(0 0 0 0 round 5px)}
+}
+@keyframes fade-object{from {opacity:0;visibility:hidden} to {opacity:1;visibility:visible}}
+.kit-view:not([data-phase="settled"]) .wipe{mask-image: linear-gradient(black var(--reveal),transparent var(--reveal));
+  mask-size:100% 1lh;
+  background: linear-gradient(0deg, transparent calc(100% - 1px), currentColor 0) 0 0 / clamp(0%, 110% - var(--reveal) * 4, 100%) 1lh repeat-y;}
+.kit-view .fact:nth-child(1){--order:1;}
+.kit-view .fact:nth-child(2){--order:2;}
+.kit-view .fact:nth-child(3){--order:3;}
+.kit-view .marker[data-index="1"]{--order:1}
+.kit-view .marker[data-index="2"]{--order:2}
+.kit-view[data-phase="exit"] .wipe{animation: lines .51s var(--motion) calc(var(--order,0) * 70ms) reverse both;}
+.kit-view[data-phase="exit"] .slab{animation:grow-panel .42s var(--motion) calc(.46s + var(--order,0) * 75ms) reverse both;}
+.kit-view[data-phase="exit"] :is(.pager,.summary-actions){animation:fade-object .25s reverse both;}
+.kit-view[data-phase="exit"] .marker{animation:grow-panel .36s var(--motion) calc(.48s + var(--order,0) * 75ms) reverse both;}
+.kit-view[data-phase="exit"] .object{animation:fade-object .38s ease-in-out 1.03s reverse both;}
+.kit-view[data-phase="enter"] .slab{animation:grow-panel .48s var(--motion) calc(1.56s + var(--order,0) * 145ms) both;}
+.kit-view[data-phase="enter"] .wipe{animation:lines .52s ease-in-out calc(2.05s + var(--order,0) * 150ms) both;}
+.kit-view[data-phase="enter"] .object{animation:fade-object .4s ease-out 1.94s both;}
+.kit-view[data-phase="enter"] :is(.pager,.summary-actions){animation:fade-object .35s ease-out 2.6s both;}
+.kit-view[data-phase="enter"] .marker{animation:grow-panel .38s var(--motion) calc(2.52s + var(--order,0) * 100ms) both;}
+.kit-view[data-phase="quick"]{animation:fade-object .3s both;}
+.kit-view[data-phase="quick"] .wipe{animation:lines .36s var(--sweep) both;}
+@media(prefers-reduced-motion:reduce){.kit-view[data-phase="exit"]{display:none;}
+}

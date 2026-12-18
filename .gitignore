@@ -1,0 +1,27 @@
+node_modules/
+.next/
+.data/
+.env*.local
+playwright-report/
+test-results/
+next-env.d.ts
+*.tsbuildinfo
+.taste-skill/
+
+.vercel
+.env*
+
+# Kept out of the public repository
+# Client campaign details (budgets, offers, conversations)
+/scripts/setup-crashclub.ts
+# Commercial fonts: the licence doesn't allow sharing the files. The site falls back to standard fonts.
+/public/ABCFavorit-Light.woff2
+/public/SuisseIntl-Regular.woff2
+/public/SuisseIntlMono-Regular.woff2
+# Internal plans, specs and prototypes
+/DEPLOYMENT.md
+/MINI_PRD.md
+/TRD.md
+/TECH_STACK.md
+/PORTAL_CHECKS.md
+/references/

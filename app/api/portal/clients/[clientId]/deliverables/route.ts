@@ -1,0 +1,7 @@
+import { z } from "zod";
+import { accountRoute, body } from "@/lib/server/http";
+import { createDeliverable } from "@/lib/server/services/reviews";
+export const POST = accountRoute(async (req, ctx) => {
+  const b = await body(req, z.object({ requestId: z.string().min(8).max(80), projectId: z.string().uuid(), title: z.string().trim().min(1).max(200), category: z.string().trim().min(1).max(60), taskId: z.string().uuid().optional() }).strict());
+  return createDeliverable(ctx, b);
+});

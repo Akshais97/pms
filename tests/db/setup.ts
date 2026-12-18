@@ -1,0 +1,10 @@
+import { loadPortalEnv } from "../../lib/env/load";
+import os from "node:os";
+import path from "node:path";
+import fs from "node:fs";
+loadPortalEnv(path.resolve(__dirname, "..", ".."));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "portal-dbtest-"));
+process.env.PORTAL_STORAGE_DIR = path.join(tmp, "storage");
+process.env.PORTAL_MAIL_SINK_DIR = tmp;
+process.env.PORTAL_AI_ENABLED = "false";
+process.env.PORTAL_MAIL_TRANSPORT = "sink";
