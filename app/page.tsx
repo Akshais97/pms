@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
-import { optionalUser } from "@/lib/server/auth";
+import { cookies } from "next/headers";
+import { optionalUser, readRefreshCookie } from "@/lib/server/auth";
 import { safeReturnPath } from "@/lib/shared/routes";
+import { PortalBoot } from "@/components/startup/PortalBoot";
 import { Landing } from "@/components/Landing";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ return?: string; expired?: string; login?: string }> }) {
@@ -8,5 +10,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
   const user = await optionalUser();
   const back = safeReturnPath(sp.return);
   if (user) redirect(back ?? "/select");
-  return <Landing returnTo={back} expired={sp.expired === "1"} openLogin={sp.login === "1" || !!back} />;
+  const restoreSession = sp.expired === "1" || readRefreshCookie(await cookies()) !== null;
+  return <>{!sp.login && !restoreSession && !back && <PortalBoot kind="landing" />}<Landing returnTo={back} expired={restoreSession} openLogin={sp.login === "1" || !!back} /></>;
 }

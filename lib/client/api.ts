@@ -7,7 +7,7 @@ export class ApiClientError extends Error {
 }
 
 let refreshing: Promise<boolean> | null = null;
-async function tryRefresh() {
+export async function tryRefresh() {
   refreshing ??= fetch("/api/auth/refresh", { method: "POST" }).then((r) => r.ok).finally(() => setTimeout(() => (refreshing = null), 0));
   return refreshing;
 }

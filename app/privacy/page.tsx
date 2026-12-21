@@ -3,8 +3,9 @@ import Link from "next/link";
 export const metadata = { title: "Privacy & cookies" };
 
 const COOKIES: [string, string, string, string][] = [
-  ["pp_at", "Strictly necessary", "Keeps you signed in (short-lived access token). HttpOnly, not readable by scripts.", "About an hour"],
-  ["pp_rt", "Strictly necessary", "Renews your session without asking you to log in again. HttpOnly.", "14 days"],
+  ["pp_at", "Strictly necessary", "Keeps you signed in (short-lived access token). HttpOnly, not readable by scripts.", "Browser session or about an hour with Keep me signed in"],
+  ["pp_session_rt", "Strictly necessary", "Renews your session while the browser keeps the session open. HttpOnly.", "Browser session"],
+  ["pp_rt", "Strictly necessary", "Renews your session across browser visits when you choose Keep me signed in. HttpOnly.", "14 days from the last renewal"],
   ["pp_consent", "Strictly necessary", "Remembers your cookie choice so we don’t ask on every visit.", "6 months"],
   ["pp_theme", "Preferences", "Remembers light or dark theme. Only set if you allow preference cookies.", "1 year"],
   ["pp_last", "Preferences", "Remembers the last workspace you opened on this device. Only set if you allow preference cookies.", "1 year"],

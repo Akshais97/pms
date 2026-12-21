@@ -1,0 +1,47 @@
+/* Adapted from Client_Portal_Agent_Kit/workshop/components/mascot/cat.css. */
+/* Moves are CSS transitions driven by --lx and --ly, so any steering stays smooth. Reduced motion is handled by the
+   portal's global rule. */
+.cat { --fur: #ff5f9f; --fur-deep: #c22a6d; --dark: #1d1114; display: block; overflow: visible; }
+.cat :is(g, path, ellipse, circle) { transform-box: view-box; }
+.cat-fur { fill: var(--fur); }
+.cat-inner { fill: var(--fur-deep); }
+.cat .white { fill: #fff; }
+.cat-tail { fill: none; stroke: var(--fur); stroke-width: 13; stroke-linecap: round; transform-origin: 116px 170px; animation: cat-tail 3.4s ease-in-out infinite alternate; }
+@keyframes cat-tail { from { rotate: -3deg; } to { rotate: 7deg; } }
+.cat-crease { fill: none; stroke: var(--fur-deep); stroke-width: 2.6; stroke-linecap: round; }
+.cat-whiskers { fill: none; stroke: var(--fur); stroke-width: 1.8; stroke-linecap: round; opacity: .8; }
+.cat-nose { fill: var(--dark); stroke: var(--dark); stroke-width: 1.6; stroke-linejoin: round; }
+.cat-mouth { fill: none; stroke: var(--dark); stroke-width: 1.9; stroke-linecap: round; }
+.cat-collar { fill: none; stroke: var(--dark); stroke-width: 6; stroke-linecap: round; }
+.cat-bell { fill: #ffd37a; stroke: var(--dark); stroke-width: 2; }
+
+.cat-head { transform-origin: 80px 92px; rotate: calc(var(--lx, 0) * 6deg); transition: rotate .24s cubic-bezier(.2, .8, .2, 1), translate .3s ease-out; }
+/* The face slides further than the head and the far eye narrows, which reads as a turn. */
+.cat-face { translate: calc(var(--lx, 0) * 9px) calc(var(--ly, 0) * 5px); transition: translate .2s cubic-bezier(.2, .8, .2, 1); }
+.cat-pupil { translate: calc(var(--lx, 0) * 3.6px) calc(var(--ly, 0) * 3.4px); transition: translate .16s ease-out; }
+.cat-pupil circle:first-child { fill: var(--dark); }
+.cat-eye.l { transform-origin: 62px 61px; scale: calc(1 - max(0, -1 * var(--lx, 0)) * .38) 1; transition: scale .2s; }
+.cat-eye.r { transform-origin: 98px 61px; scale: calc(1 - max(0, var(--lx, 0)) * .38) 1; transition: scale .2s; }
+.cat-eye.l .cat-ball { transform-origin: 62px 61px; }
+.cat-eye.r .cat-ball { transform-origin: 98px 61px; }
+.cat-ball { transition: scale .16s cubic-bezier(.4, 0, .2, 1), opacity .1s; animation: cat-blink 4.6s 1.6s infinite; }
+@keyframes cat-blink { 0%, 95.5%, 100% { transform: none; } 97.5% { transform: scaleY(.06); } }
+.cat[data-blink] .cat-ball { scale: 1 .06; }
+.cat-lid { fill: none; stroke: var(--dark); stroke-width: 3; stroke-linecap: round; opacity: 0; transition: opacity .12s; }
+.cat-ear { transition: translate .22s cubic-bezier(.2, .8, .2, 1), rotate .22s cubic-bezier(.2, .8, .2, 1); translate: calc(var(--lx, 0) * -3px) 0; }
+.cat-ear.l { transform-origin: 56px 46px; }
+.cat-ear.r { transform-origin: 104px 46px; }
+
+.cat[data-mood="asleep"] .cat-ball { scale: 1 0; opacity: 0; }
+.cat[data-mood="asleep"] .cat-lid, .cat[data-mood="peek"] .l .cat-lid { opacity: 1; }
+.cat[data-mood="asleep"] .cat-head, .cat[data-mood="peek"] .cat-head { translate: 0 4px; rotate: 3deg; }
+.cat[data-mood="asleep"] .cat-ear.l, .cat[data-mood="peek"] .cat-ear.l { rotate: -7deg; }
+.cat[data-mood="asleep"] .cat-ear.r { rotate: 7deg; }
+.cat[data-mood="asleep"] .cat-torso { transform-origin: 80px 184px; animation: cat-breathe 3.2s ease-in-out infinite alternate; }
+@keyframes cat-breathe { to { transform: scale(1.018, .985); } }
+.cat[data-mood="peek"] .l .cat-ball { scale: 1 0; opacity: 0; }
+.cat[data-mood="peek"] .r .cat-ball { scale: 1 .42; animation: none; }
+.cat[data-mood="wide"] .cat-ball { scale: 1.14; animation: none; }
+.cat[data-mood="wide"] .cat-ear.l { translate: 2px -5px; rotate: 5deg; }
+.cat[data-mood="wide"] .cat-ear.r { translate: -2px -5px; rotate: -5deg; }
+.cat[data-mood="wide"] .cat-head { translate: 0 -3px; }

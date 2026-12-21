@@ -11,6 +11,7 @@ import { AGENCY_NAV, INBOX_NAV, NAV, ALL_LEAVES } from "@/lib/shared/routes";
 import Navigation, { FinderPanel, type KitIcon, type KitItem, type KitMenu } from "./kit/Navigation";
 import { AskProject, AssistantProvider } from "./kit/Assistant";
 import { KitView } from "./kit/View";
+import { PortalBoot } from "./startup/PortalBoot";
 import { setPreferenceCookie, useConsent } from "./CookieConsent";
 
 export type AccountInfo = {
@@ -104,6 +105,7 @@ export function Shell({ info, children }: { info: AccountInfo; children: React.R
 
   return (
     <Ctx.Provider value={info}>
+      {!info.isAgency && <PortalBoot kind="client" />}
       <AssistantProvider accountId={info.accountId} accountName={info.accountName} onOpenChange={setAssistantOpen}>
         <a className="skip" href="#main">Skip to content</a>
         <ShellNav

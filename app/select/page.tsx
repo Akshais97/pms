@@ -1,8 +1,10 @@
+import { PortalBoot } from "@/components/startup/PortalBoot";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { optionalUser } from "@/lib/server/auth";
 import { cookies } from "next/headers";
 import { listAccountChoices } from "@/lib/server/access";
+import { CONSENT_COOKIE, parseConsent } from "@/lib/shared/cookie-consent";
 
 export const metadata = { title: "Choose an account" };
 
@@ -13,10 +15,12 @@ export default async function Select() {
   const accounts = await listAccountChoices(user);
   if (accounts.length === 1) redirect(`/w/${accounts[0].id}/overview`);
   // Remembered on this device (preference cookie): offered first, never chosen silently.
-  const last = (await cookies()).get("pp_last")?.value;
+  const jar = await cookies();
+  const last = parseConsent(jar.get(CONSENT_COOKIE)?.value).preferences ? jar.get("pp_last")?.value : undefined;
   accounts.sort((a, b) => Number(b.id === last) - Number(a.id === last));
   return (
     <main className="main" style={{ paddingTop: 64, maxWidth: 640 }}>
+      {user.side === "client" && <PortalBoot kind="client" />}
       <div className="eyebrow">Signed in as {user.displayName}</div>
       <h1 className="title">Choose an account</h1>
       {accounts.length === 0 ? (

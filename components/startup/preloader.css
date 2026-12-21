@@ -1,0 +1,43 @@
+/* Adapted from Client_Portal_Agent_Kit/workshop/components/startup/preloader.css. */
+/* Startup screen. It is in the server's HTML, so it shows before any script runs. If scripts never arrive it removes
+   itself after 12 seconds and leaves the page usable. */
+.pre { --gap: 172px; position: fixed; inset: 0; z-index: 3000; display: grid; place-items: center; overflow: hidden; background: #101010; color: #ff5f9f; font-family: var(--sans); animation: pre-failsafe 0s 12s forwards; }
+@keyframes pre-failsafe { to { visibility: hidden; } }
+.portal-boot:not([data-startup]) .pre { display: none; }
+.pre canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* From here the canvas paints the colour, so the page shows through the tear. */
+.pre[data-stage="tear"] { background: none; pointer-events: none; }
+
+.pre-mark { position: relative; display: grid; grid-template-columns: 1fr var(--gap) 1fr; align-items: end; width: min(560px, 92vw); transition: opacity .18s; }
+.pre[data-stage="tear"] .pre-mark { opacity: 0; }
+.pre .cat { width: 84px; justify-self: center; animation: pre-cat .3s ease-out both; transition: scale .42s cubic-bezier(.6, 0, .3, 1), opacity .3s ease-in; transform-origin: 50% 90%; }
+@keyframes pre-cat { from { opacity: 0; } }
+.pre:is([data-stage="join"], [data-stage="tear"]) .cat { scale: .62; opacity: 0; transition-delay: .06s; }
+
+.pre-word { display: grid; gap: 3px; padding-bottom: 4px; line-height: 1.15; transition: transform .46s cubic-bezier(.6, 0, .2, 1) .06s; }
+.pre-word.left { text-align: right; }
+.pre-word small { font: 12px/1.35 var(--mono); color: #8b8b8b; }
+.pre-word b { font-weight: 500; font-size: 24px; letter-spacing: -.045em; }
+/* Each line rises out of its own baseline. */
+.pre-word :is(small, b) { display: block; overflow: hidden; }
+.pre-word :is(small, b) > span { display: block; transform: translateY(110%); transition: transform .46s cubic-bezier(.16, 1, .3, 1); }
+.pre-word b > span { transition-delay: .05s; padding-bottom: .08em; }
+.pre:not([data-beat="0"]) .right :is(small, b) > span, .pre:is([data-beat="2"], [data-beat="3"]) .left :is(small, b) > span,
+.pre:is([data-stage="join"], [data-stage="tear"]) :is(small, b) > span { transform: none; }
+/* Half the cat's gap, less half a word space. The tag closes right up because it is one word. */
+.pre:is([data-stage="join"], [data-stage="tear"]) .left { transform: translateX(calc(var(--gap) / 2 - 3px)); }
+.pre:is([data-stage="join"], [data-stage="tear"]) .right { transform: translateX(calc(var(--gap) / -2 + 3px)); }
+.pre-word small { transition: translate .46s cubic-bezier(.6, 0, .2, 1) .06s; }
+.pre:is([data-stage="join"], [data-stage="tear"]) .left small { translate: 3px 0; }
+.pre:is([data-stage="join"], [data-stage="tear"]) .right small { translate: -3px 0; }
+
+.pre-slow { position: absolute; bottom: 12vh; margin: 0; padding: 0 20px; text-align: center; font-size: 14px; color: #c8c8c8; animation: pre-cat .3s both; }
+.pre-slow button { border: 0; padding: 4px; background: none; color: #ff9dc4; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.pre-slow button:focus-visible { outline: 2px solid #ff9dc4; outline-offset: 2px; }
+
+/* The page settles into place as the tear opens. */
+html[data-revealing] .main { animation: pre-rise 1s .24s cubic-bezier(.16, 1, .3, 1) both; }
+@keyframes pre-rise { from { opacity: 0; transform: translateY(26px); } }
+
+@media (max-width: 480px) { .pre { --gap: 124px; } .pre .cat { width: 72px; } .pre-word b { font-size: 21px; } }
+@media print { .pre { display: none; } }

@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { ConsentProvider } from "@/components/CookieConsent";
+import { CONSENT_COOKIE, parseConsent } from "@/lib/shared/cookie-consent";
 
 export const metadata: Metadata = {
   title: { default: process.env.PORTAL_PRODUCT_NAME ?? "Client Portal", template: `%s · ${process.env.PORTAL_PRODUCT_NAME ?? "Client Portal"}` },
@@ -13,8 +14,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const jar = await cookies();
-  const consentRaw = jar.get("pp_consent")?.value;
-  const consent = { decided: !!consentRaw, preferences: !!consentRaw && decodeURIComponent(consentRaw).includes("preferences") };
+  const consent = parseConsent(jar.get(CONSENT_COOKIE)?.value);
   // The theme cookie is a preference: honoured only with consent.
   const theme = consent.preferences && jar.get("pp_theme")?.value === "light" ? "light" : "dark";
   return (

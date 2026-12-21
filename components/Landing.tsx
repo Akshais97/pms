@@ -9,7 +9,8 @@ import {
   ArrowUpRight, Blocks, CalendarCheck, CalendarClock, ChartNoAxesCombined, ClipboardList, Cookie, FileCheck, FileCheck2, GalleryVerticalEnd, Globe2, History, KeyRound, LifeBuoy,
   Mail, Megaphone, MessageCircle, Search, Send, ShieldCheck, Video,
 } from "lucide-react";
-import { api, errMsg } from "@/lib/client/api";
+import { markClientLogin } from "./startup/PortalBoot";
+import { api, errMsg, tryRefresh } from "@/lib/client/api";
 import Navigation, { type KitMenu } from "./kit/Navigation";
 import RollLabel from "./kit/roll-label";
 import { Motion } from "./kit/motion";
@@ -38,6 +39,7 @@ export function Landing({ returnTo, expired, openLogin }: { returnTo: string | n
   const emailRef = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -59,9 +61,9 @@ export function Landing({ returnTo, expired, openLogin }: { returnTo: string | n
       const t = setTimeout(() => showLogin());
       return () => clearTimeout(t);
     }
-    fetch("/api/auth/refresh", { method: "POST" })
-      .then((r) => {
-        if (r.ok) window.location.assign(returnTo ?? "/select");
+    tryRefresh()
+      .then((restored) => {
+        if (restored) window.location.assign(returnTo ?? "/select");
         else {
           setChecking(false);
           showLogin();
@@ -92,7 +94,8 @@ export function Landing({ returnTo, expired, openLogin }: { returnTo: string | n
     }
     setBusy(true);
     try {
-      await api("/api/auth/login", { method: "POST", json: { email, password } });
+      const session = await api<{ user: { side: string } }>("/api/auth/login", { method: "POST", json: { email, password, remember } });
+      if (session.user.side === "client") markClientLogin();
       window.location.assign(returnTo ?? "/select");
     } catch (err) {
       setError(errMsg(err));
@@ -213,6 +216,10 @@ export function Landing({ returnTo, expired, openLogin }: { returnTo: string | n
                 {mode === "signin" && <>
                   <label htmlFor="login-password">Password</label>
                   <input id="login-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <label className="login-remember">
+                    <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+                    Keep me signed in
+                  </label>
                 </>}
                 {error && <p id="login-err" className="login-error" role="alert">{error}</p>}
                 {notice && <p className="login-note" role="status">{notice}</p>}
@@ -238,6 +245,9 @@ export function Landing({ returnTo, expired, openLogin }: { returnTo: string | n
         .ask-content .login-form label{display:block;font:11px/1.5 var(--mono);text-transform:uppercase;letter-spacing:.09em;color:#aaaca9;margin-top:6px}
         .ask-content .login-form input{width:100%;min-height:52px;padding:0 14px;border:1px solid #ffffff42;background:rgb(17 18 18 / 78%);color:#efefed;font:16px/1.4 inherit;outline:none;box-sizing:border-box}
         .ask-content .login-form input:focus{border-color:#a51561}
+        .ask-content .login-form .login-remember{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;color:#efefed;font:inherit;font-size:14px;text-transform:none;letter-spacing:normal;cursor:pointer}
+        .ask-content .login-remember input[type="checkbox"]{width:18px;height:18px;min-height:0;margin:0;padding:0;accent-color:#ff3197;cursor:pointer}
+        .ask-content .login-remember input:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
         .ask-content form .login-submit{width:100%;margin-top:14px;min-height:54px;padding:0 18px;background:#ff3197;color:#09090a;font:12px var(--mono);text-transform:uppercase;letter-spacing:.08em;border:0;cursor:pointer}
         .ask-content form .login-submit:enabled:hover{background:#ff5aad;color:#09090a}
         .ask-content form .login-submit:disabled{opacity:.55;cursor:default}

@@ -2,11 +2,14 @@ import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
 import { cookies } from "next/headers";
+import type { NextRequest, NextResponse } from "next/server";
 import { one } from "./db";
 import { ApiError, unauthorized } from "./errors";
 
 export const ACCESS_COOKIE = "pp_at";
 export const REFRESH_COOKIE = "pp_rt";
+export const SESSION_REFRESH_COOKIE = "pp_session_rt";
+const REMEMBER_SECONDS = 14 * 24 * 60 * 60;
 
 export type SessionUser = {
   id: string;
@@ -106,7 +109,30 @@ export async function revokeSession(accessToken: string) {
 }
 
 /** Secure only when the request actually arrived over HTTPS (directly or via a proxy); browsers drop Secure cookies on plain http. */
-export function cookieOptions(maxAge: number, req: { headers: Headers; nextUrl?: { protocol: string } }) {
+function cookieOptions(maxAge: number | undefined, req: NextRequest) {
   const https = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() === "https" || req.nextUrl?.protocol === "https:";
-  return { httpOnly: true, sameSite: "lax" as const, secure: https, path: "/", maxAge };
+  return { httpOnly: true, sameSite: "lax" as const, secure: https, path: "/", ...(maxAge === undefined ? {} : { maxAge }) };
+}
+
+type AuthCookies = Pick<Awaited<ReturnType<typeof cookies>>, "get">;
+export function readRefreshCookie(jar: AuthCookies) {
+  const sessionToken = jar.get(SESSION_REFRESH_COOKIE)?.value;
+  if (sessionToken) return { token: sessionToken, remember: false };
+  const persistentToken = jar.get(REFRESH_COOKIE)?.value;
+  return persistentToken ? { token: persistentToken, remember: true } : null;
+}
+
+export function clearRefreshCookie(res: NextResponse, req: NextRequest, remember: boolean) {
+  res.cookies.set(remember ? REFRESH_COOKIE : SESSION_REFRESH_COOKIE, "", cookieOptions(0, req));
+}
+
+export function writeSessionCookies(
+  res: NextResponse,
+  req: NextRequest,
+  session: { access: string; refresh: string; expiresIn: number },
+  remember: boolean,
+) {
+  res.cookies.set(ACCESS_COOKIE, session.access, cookieOptions(remember ? session.expiresIn : undefined, req));
+  res.cookies.set(remember ? REFRESH_COOKIE : SESSION_REFRESH_COOKIE, session.refresh,
+    cookieOptions(remember ? REMEMBER_SECONDS : undefined, req));
 }

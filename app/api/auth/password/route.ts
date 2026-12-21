@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { body, route } from "@/lib/server/http";
-import { ACCESS_COOKIE, REFRESH_COOKIE, cookieOptions, loadPortalUser, passwordSignIn } from "@/lib/server/auth";
+import { clearRefreshCookie, loadPortalUser, passwordSignIn, writeSessionCookies } from "@/lib/server/auth";
 import { setPasswordWithSession, setPasswordWithToken } from "@/lib/server/passwords";
 import { ApiError } from "@/lib/server/errors";
 
@@ -13,7 +13,7 @@ export const POST = route(async (req) => {
   const s = await passwordSignIn(email, input.password);
   if (!s) throw new ApiError(503, "signin_failed", "Your password is set. Sign in with it now.");
   const res = NextResponse.json({ ok: true });
-  res.cookies.set(ACCESS_COOKIE, s.access, cookieOptions(s.expiresIn, req));
-  res.cookies.set(REFRESH_COOKIE, s.refresh, cookieOptions(60 * 60 * 24 * 14, req));
+  clearRefreshCookie(res, req, true);
+  writeSessionCookies(res, req, s, false);
   return res;
 });
