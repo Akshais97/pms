@@ -143,7 +143,7 @@ export async function projectDetail(ctx: AccessCtx, projectId: string) {
   return { project: p, tasks, deliverables, briefs, activity, threads };
 }
 
-async function accountCalendar(ctx: AccessCtx): Promise<WorkCalendar | null> {
+export async function accountCalendar(ctx: AccessCtx): Promise<WorkCalendar | null> {
   const a = await one<{ timezone: string; settings: unknown }>(`select timezone, settings from portal.accounts where id=$1`, [ctx.accountId]);
   return a ? calendarFromSettings(a.timezone, a.settings) : null;
 }
@@ -177,7 +177,7 @@ function toSched(rows: Awaited<ReturnType<typeof schedTasks>>): SchedTask[] {
 export async function timeline(ctx: AccessCtx, projectId?: string) {
   const all = await schedTasks(ctx, projectId);
   const cal = await accountCalendar(ctx);
-  let fc: Map<string, { finish: Date; provisional: boolean; drivenBy: string | null }> | null = null;
+  let fc: Map<string, { start?: Date; finish: Date; provisional: boolean; drivenBy: string | null }> | null = null;
   let problem: string | null = null;
   if (!cal) problem = "The working calendar for this account isn't configured, so forecasts aren't shown.";
   else {
@@ -190,13 +190,16 @@ export async function timeline(ctx: AccessCtx, projectId?: string) {
   const visible = ctx.isAgency ? all : all.filter((t) => t.shared);
   const blockers = await q(
     `select b.id, b.project_id, b.side, b.cause, b.next_action, b.due_at, b.opened_at, b.resolved_at, b.resolution, b.task_id, b.brief_id
-       from portal.blockers b join portal.projects p on p.id=b.project_id where ${VISIBLE_PROJECT_SQL} and ($4::uuid is null or b.project_id=$4) order by b.opened_at desc limit 100`,
+       from portal.blockers b join portal.projects p on p.id=b.project_id where ${VISIBLE_PROJECT_SQL}
+       and ($3::boolean or b.task_id is null or exists (select 1 from portal.tasks k where k.id=b.task_id and k.project_id=p.id and k.shared))
+       and ($4::uuid is null or b.project_id=$4) order by b.opened_at desc limit 100`,
     [ctx.tenantId, ctx.accountId, ctx.isAgency, projectId ?? null],
   );
   return {
     asOf: now().toISOString(),
     problem,
     timezone: cal?.zone ?? ctx.timezone,
+    calendar: cal,
     tasks: visible.map((t) => {
       const f = fc?.get(t.id);
       const committed = t.agreed_due ?? t.original_due;
@@ -204,6 +207,7 @@ export async function timeline(ctx: AccessCtx, projectId?: string) {
         id: t.id, projectId: t.project_id, project: t.project_name, title: t.title, side: t.side, stage: t.stage, workstream: t.workstream, owner: t.owner_label,
         dependsOn: (t.depends_on ?? []).filter((d) => visible.some((v) => v.id === d)),
         original: t.original_due, agreed: t.agreed_due, actual: t.actual_at,
+        plannedStart: t.planned_start, forecastStart: f?.start?.toISOString() ?? null,
         forecast: f ? f.finish.toISOString() : null, provisional: f?.provisional ?? false,
         atRisk: !!(f && committed && !t.actual_at && f.finish > committed),
       };
@@ -218,7 +222,9 @@ export async function simulateTimeline(ctx: AccessCtx, input: { taskId: string; 
   const all = await schedTasks(ctx, input.projectId);
   const target = all.find((t) => t.id === input.taskId);
   if (!target || (!ctx.isAgency && !target.shared)) throw notFound();
-  const dayMinutes = 8 * 60;
+  if (target.actual_at || target.stage === "complete") throw invalid({ taskId: "Choose unfinished work for a what-if preview." });
+  const mins = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const dayMinutes = mins(cal.close) - mins(cal.open);
   const r = simulate(toSched(all), cal, now(), input.taskId, Math.round(input.delayDays * dayMinutes));
   const shared = new Set((ctx.isAgency ? all : all.filter((t) => t.shared)).map((t) => t.id));
   return { scenario: { taskId: input.taskId, delayDays: input.delayDays }, changed: r.changed.filter((c) => shared.has(c.id)), unchanged: r.unchanged.filter((c) => shared.has(c.id)), note: "This is a what-if only. No dates or commitments were changed." };

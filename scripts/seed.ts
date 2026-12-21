@@ -161,6 +161,7 @@ async function wipe(db: Client) {
     `delete from portal.brief_reviews where brief_id in (select id from portal.briefs where tenant_id = any($1::uuid[]))`,
     `delete from portal.brief_submissions where brief_id in (select id from portal.briefs where tenant_id = any($1::uuid[]))`,
     `delete from portal.briefs where tenant_id = any($1::uuid[])`,
+    `delete from portal.social_reports where tenant_id = any($1::uuid[])`,
     `delete from portal.files where tenant_id = any($1::uuid[])`,
     `delete from portal.tasks where tenant_id = any($1::uuid[])`,
     `delete from portal.projects where tenant_id = any($1::uuid[])`,

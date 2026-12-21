@@ -32,7 +32,7 @@ Work in small end-to-end changes. Each change includes storage, authorisation, A
 
 - **Work the agency delivers is approved by the client.** Creative versions, quotes for extra scope and revised commitments are decided by client users (with the matching approval grant). Agency users never sign on the client's behalf.
 - **Briefs and inputs the client gives are approved by the agency.** The agency PM (or a delegated agency reviewer) accepts a brief, accepts individual inputs or asks for clarification. A client cannot accept their own brief.
-- On the client account `crash.club` every client user (Sakshi, Sr Brand Manager; Priya, Brand Manager; and Riya, Creative Director) can submit briefs and approve agency work. A review still names an assignee, but the account setting `anyApproverCanDecide` lets any client approver decide it.
+- On the client account `crash.club` every client user can submit briefs and approve agency work. A review still names an assignee, but the account setting `anyApproverCanDecide` lets any client approver decide it.
 
 ## Shared components from `files/`
 

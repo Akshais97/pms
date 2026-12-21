@@ -1,17 +1,18 @@
 "use client";
 // Landing page. Layout, copy and motion come from Marketerp/files/app/page.tsx (interactive 3D landing page,
-// cards and scroll animations). The navigation is the kit navigation with a product menu for visitors and a
+// cards and scroll animations). The navigation is the kit navigation with two section links and a
 // "Log in" button in the landing's call-to-action style; signing in happens in a dialog that uses the
 // assistant's opening animation.
 import Link from "next/link";
+import { PRODUCT } from "@/lib/shared/brand";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ArrowUpRight, Blocks, CalendarCheck, CalendarClock, ChartNoAxesCombined, ClipboardList, Cookie, FileCheck, FileCheck2, GalleryVerticalEnd, Globe2, History, KeyRound, LifeBuoy,
-  Mail, Megaphone, MessageCircle, Search, Send, ShieldCheck, Video,
+  ArrowUpRight, Blocks, CalendarClock, FileCheck, GalleryVerticalEnd, Globe2, History,
+  Mail, Megaphone, MessageCircle, Search, Send, Video,
 } from "lucide-react";
 import { markClientLogin } from "./startup/PortalBoot";
 import { api, errMsg, tryRefresh } from "@/lib/client/api";
-import Navigation, { type KitMenu } from "./kit/Navigation";
+import Navigation from "./kit/Navigation";
 import RollLabel from "./kit/roll-label";
 import { Motion } from "./kit/motion";
 import { Features, Headline, Library } from "./kit/Showcase";
@@ -31,7 +32,20 @@ const workflow = [
   [History, "Version history", "Follow revisions from the first draft to the exact version approved for publication."],
 ] as const;
 
-const product = process.env.NEXT_PUBLIC_PRODUCT_NAME ?? "pms";
+const product = PRODUCT;
+
+const sections = [["Features", "#features"], ["Workflow", "#workflow"]] as const;
+
+function GoogleMark() {
+  return (
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 48 48">
+      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+    </svg>
+  );
+}
 
 export function Landing({ returnTo, expired, openLogin }: { returnTo: string | null; expired: boolean; openLogin: boolean }) {
   const { open: openCookies } = useConsent();
@@ -103,48 +117,20 @@ export function Landing({ returnTo, expired, openLogin }: { returnTo: string | n
     }
   };
 
-  const menus: KitMenu[] = [
-    {
-      name: "Platform",
-      items: [
-        { key: "scope", label: "Scope of work", href: "#story-0", icon: FileCheck2 },
-        { key: "campaigns", label: "Campaign calendar", href: "#story-1", icon: CalendarCheck },
-        { key: "briefs", label: "Creative briefs", href: "#story-2", icon: ClipboardList },
-        { key: "reports", label: "Reporting", href: "#story-3", icon: ChartNoAxesCombined },
-      ],
-      action: { label: "See inside the workspace", href: "#features" },
-    },
-    {
-      name: "Workflow",
-      items: workflow.map(([Icon, title]) => ({ key: title, label: title, href: "#workflow", icon: Icon })),
-      action: { label: "Explore the workspace", href: "#explore" },
-    },
-    {
-      name: "Services",
-      items: services.slice(0, 5).map(([Icon, label]) => ({ key: label, label, href: "#services", icon: Icon })),
-    },
-    {
-      name: "Support",
-      items: [
-        { key: "login", label: "Log in to your workspace", href: "#", icon: KeyRound, onSelect: () => showLogin() },
-        { key: "reset", label: "Reset your password", href: "#", icon: LifeBuoy, onSelect: () => showLogin("forgot") },
-        { key: "privacy", label: "Privacy & cookies", href: "/privacy", icon: ShieldCheck },
-        { key: "cookies", label: "Cookie settings", href: "#", icon: Cookie, onSelect: openCookies },
-      ],
-    },
-  ];
-
   return (
     <div className="landing" id="top">
       <Navigation
         brand={{ label: <>{product}<span>.</span></>, href: "/", aria: `${product} home` }}
-        menus={menus}
+        menus={[]}
         utilities={[]}
-        trailing={
+        trailing={<>
+          {sections.map(([label, href]) => (
+            <a key={href} className="trigger nav-section" href={href} aria-label={label}><span className="highlight"><RollLabel label={label} /></span></a>
+          ))}
           <button type="button" className="cta primary nav-login" onClick={() => showLogin()} aria-label="Log in">
             <RollLabel label="Log in" />
           </button>
-        }
+        </>}
       />
       <Motion />
       <section className="cover">
@@ -224,6 +210,13 @@ export function Landing({ returnTo, expired, openLogin }: { returnTo: string | n
                 {error && <p id="login-err" className="login-error" role="alert">{error}</p>}
                 {notice && <p className="login-note" role="status">{notice}</p>}
                 <button type="submit" className="login-submit" disabled={busy}>{busy ? (mode === "forgot" ? "Sending…" : "Logging in…") : mode === "forgot" ? "Email me a link" : "Log in"}</button>
+                {/* Placeholder until Google is set up as a provider in Supabase; it says so instead of pretending to sign in. */}
+                {mode === "signin" && <>
+                  <span className="login-or" aria-hidden>or</span>
+                  <button type="button" className="login-google" disabled={busy} onClick={() => { setError(null); setNotice("Google sign-in isn’t available yet. Use your email and password for now."); }}>
+                    <GoogleMark />Sign in with Google
+                  </button>
+                </>}
                 <button type="button" className="login-switch" onClick={() => { setMode(mode === "forgot" ? "signin" : "forgot"); setError(null); setNotice(null); }} disabled={busy}>
                   {mode === "forgot" ? "Back to log in" : "Forgot your password?"}
                 </button>
@@ -236,10 +229,18 @@ export function Landing({ returnTo, expired, openLogin }: { returnTo: string | n
       <style>{`
         .landing .nav-login{min-height:44px;margin-left:10px;padding:0 18px;backdrop-filter:none}
         @media(max-width:890px){.landing .nav-login{min-height:40px;padding:0 14px;margin-left:6px}}
+        .landing .kit-nav .trigger[data-menu=Menu]{display:none}
+        .landing .kit-nav .nav-section{flex:none;width:auto}
+        .landing .kit-nav .nav-section .highlight{padding-inline:16px}
+        @media(max-width:600px){.landing .kit-nav .nav-section{display:none}}
         .landing .foot-links{display:flex;gap:22px;align-items:center;font:13px var(--mono);text-transform:uppercase}
         .landing .foot-links a,.landing .foot-links button{text-decoration:underline;text-underline-offset:3px;font:inherit;text-transform:inherit;color:inherit;background:none;border:0;cursor:pointer}
         @media(max-width:760px){.landing footer{flex-direction:column;align-items:flex-start;gap:16px}.landing .foot-links{flex-wrap:wrap;gap:14px}}
-        .ask-dialog .login-content{height:auto;max-height:calc(100dvh - 80px);overflow:auto;width:min(460px,100% - 32px);margin-top:max(40px,50dvh - 300px);grid-template-rows:auto auto auto}
+        .login-dialog[open]{display:grid;place-items:center;padding:max(14px,env(safe-area-inset-top)) 0 max(14px,env(safe-area-inset-bottom));box-sizing:border-box;grid-template-rows:minmax(0,1fr)}
+        .ask-dialog .login-content{display:block;height:auto;max-height:100%;overflow:auto;overscroll-behavior:contain;width:min(460px,100% - 32px);margin:0}
+        .login-content header{height:auto;gap:12px;padding:4px 0 12px}
+        .login-content #login-heading{font-size:clamp(26px,5vw,36px);line-height:1.2;margin:0 auto 0 0;text-wrap:balance}
+        .login-content header button{flex:none;min-width:40px}
         .ask-content form.login-form{display:grid;grid-template-columns:1fr;align-items:stretch;gap:8px;padding:28px 0 8px;margin:0;border:0;background:none;min-height:0;height:auto}
         .ask-content .login-lead{color:#c9cac6;margin:0 0 10px;font-size:15px;line-height:1.55}
         .ask-content .login-form label{display:block;font:11px/1.5 var(--mono);text-transform:uppercase;letter-spacing:.09em;color:#aaaca9;margin-top:6px}
@@ -251,11 +252,24 @@ export function Landing({ returnTo, expired, openLogin }: { returnTo: string | n
         .ask-content form .login-submit{width:100%;margin-top:14px;min-height:54px;padding:0 18px;background:#ff3197;color:#09090a;font:12px var(--mono);text-transform:uppercase;letter-spacing:.08em;border:0;cursor:pointer}
         .ask-content form .login-submit:enabled:hover{background:#ff5aad;color:#09090a}
         .ask-content form .login-submit:disabled{opacity:.55;cursor:default}
+        .ask-content .login-or{display:flex;align-items:center;gap:14px;margin:8px 0;font:11px/1.5 var(--mono);text-transform:uppercase;letter-spacing:.09em;color:#aaaca9}
+        .ask-content .login-or::before,.ask-content .login-or::after{content:"";flex:1;height:1px;background:#ffffff2b}
+        .ask-content form .login-google{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:54px;padding:0 18px;background:rgb(17 18 18 / 78%);color:#efefed;font:12px var(--mono);text-transform:uppercase;letter-spacing:.08em;border:1px solid #ffffff42;cursor:pointer}
+        .ask-content form .login-google:enabled:hover{background:#26272a;color:#fff;border-color:#ffffff80}
+        .ask-content form .login-google:disabled{color:#efefed;opacity:.55;cursor:default}
         .ask-content form .login-switch{justify-self:start;width:auto;color:#bdbeba;text-decoration:underline;text-underline-offset:5px;min-height:40px;padding:0;background:none;border:0;cursor:pointer;font:inherit;font-size:14px;text-transform:none;letter-spacing:0}
         .ask-content form .login-switch:enabled:hover{background:none;color:#fff}
         .ask-content .login-error{color:#ff8aa0;margin:6px 0 0;font-size:14px}
         .ask-content .login-note{color:#c9cac6;margin:6px 0 0;font-size:14px}
-        .ask-content.login-content footer{font-size:11px}
+        .ask-content.login-content footer{font-size:11px;padding:14px 0;flex-flow:row wrap;gap:8px}
+        @media(max-height:680px){
+          .login-content #login-heading{font-size:26px}
+          .ask-content form.login-form{gap:5px;padding-top:12px}
+          .ask-content .login-lead,.ask-content .login-or{margin:0}
+          .ask-content .login-form input,.ask-content form .login-submit,.ask-content form .login-google{min-height:44px}
+          .ask-content form .login-submit{margin-top:6px}
+          .ask-content.login-content footer{margin-top:0;padding:8px 0}
+        }
         .landing .ask-content.login-content footer a{font:inherit;letter-spacing:inherit;color:#d9d9d6}
       `}</style>
     </div>

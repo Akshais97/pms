@@ -1,22 +1,26 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { PRODUCT } from "@/lib/shared/brand";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AtSign, Bell, Briefcase, CalendarCheck, CalendarDays, ChartNoAxesCombined, CircleHelp, ClipboardList, Clock3, Cookie, FileCheck2, FolderOpen, Inbox, LayoutGrid, ListChecks,
-  LogOut, MessagesSquare, Moon, PanelsTopLeft, Route, Sparkles, SquareCheck, UserRound, Users, Wrench,
+  GanttChart, Radar, ScanSearch, LogOut, MessagesSquare, Moon, PanelsTopLeft, Route, Sparkles, SquareCheck, UserRound, Users, Wrench,
 } from "lucide-react";
 import { api } from "@/lib/client/api";
 import { AGENCY_NAV, INBOX_NAV, NAV, ALL_LEAVES } from "@/lib/shared/routes";
 import Navigation, { FinderPanel, type KitIcon, type KitItem, type KitMenu } from "./kit/Navigation";
 import { AskProject, AssistantProvider } from "./kit/Assistant";
 import { KitView } from "./kit/View";
+import { DragHand } from "./drag/DragHand";
 import { PortalBoot } from "./startup/PortalBoot";
+import { currentTheme, switchTheme } from "./theme/theme";
 import { setPreferenceCookie, useConsent } from "./CookieConsent";
 
 export type AccountInfo = {
   accountId: string;
   accountName: string;
+  campaignMonth?: string;
   timezone: string;
   role: string;
   isAgency: boolean;
@@ -43,15 +47,24 @@ export type InboxData = {
   asOf: string;
 };
 
-/** Shared badge/queue query. 30 s polling, paused while the tab is hidden (TanStack default). */
+const noSubscription = () => () => {};
+
+/**
+ * Shared badge/queue query. 30 s polling, paused while the tab is hidden (TanStack default).
+ * The menu hydrates before the page and can fill the cache first, so a component that is still hydrating
+ * reports "loading" to match the server's HTML.
+ */
 export function useInbox() {
   const { accountId } = useAccount();
-  return useQuery({ queryKey: ["inbox", accountId], queryFn: () => api<InboxData>(`/api/portal/clients/${accountId}/inbox`), refetchInterval: 30_000 });
+  const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ["inbox", accountId], queryFn: () => api<InboxData>(`/api/portal/clients/${accountId}/inbox`), refetchInterval: 30_000 });
+  return { data: hydrated ? data : undefined, isLoading: !hydrated || isLoading, isError: hydrated && isError, error, refetch };
 }
 
 /** Icons from files/app/links.ts, keyed by the route registry. */
 const ICONS: Record<string, KitIcon> = {
   overview: LayoutGrid, approvals: SquareCheck, briefs: ClipboardList, projects: PanelsTopLeft, timeline: Route, scope: FileCheck2, calendar: CalendarDays, campaigns: CalendarCheck,
+  gantt: GanttChart, risk: Radar, quality: ScanSearch, "social-report": ChartNoAxesCombined,
   files: FolderOpen, meetings: Users, reports: ChartNoAxesCombined, inbox: MessagesSquare, notifications: Bell, mentions: AtSign, reminders: Clock3, "pending-actions": ListChecks, help: CircleHelp, agency: Wrench,
 };
 
@@ -80,11 +93,8 @@ export function Shell({ info, children }: { info: AccountInfo; children: React.R
   }, [qc]);
 
   const toggleTheme = () => {
-    const root = document.documentElement;
-    const next = root.dataset.theme === "dark" ? "light" : "dark";
-    root.classList.add("theme-shift");
-    root.dataset.theme = next;
-    window.setTimeout(() => root.classList.remove("theme-shift"), 410);
+    const next = currentTheme() === "dark" ? "light" : "dark";
+    switchTheme(next, { from: document.activeElement });
     setPreferenceCookie("pp_theme", next);
   };
 
@@ -92,7 +102,7 @@ export function Shell({ info, children }: { info: AccountInfo; children: React.R
   const groups = NAV.filter((g) => g.key !== "overview");
   const menus: KitMenu[] = groups.map((g) => ({
     name: g.label,
-    items: g.items.map((i) => item(i.key, i.label, i.path)),
+    items: g.items.filter(i => !i.agencyOnly || info.isAgency).map((i) => item(i.key, i.label, i.path)),
     action: g.key === "approvals" ? { label: "View pending actions", href: `${base}/inbox?tab=actions` } : undefined,
   }));
   if (info.isAgency) menus.push({ name: "Desk", label: "Desk", items: [item(AGENCY_NAV.key, AGENCY_NAV.label, AGENCY_NAV.path)] });
@@ -100,11 +110,12 @@ export function Shell({ info, children }: { info: AccountInfo; children: React.R
   // Current page and group, from the registry.
   const rest = pathname.slice(base.length) || "/overview";
   const tab = sp.get("tab") ?? (sp.has("thread") ? "chats" : null);
-  const current = rest.startsWith("/inbox") ? (tab === "actions" || !tab ? "pending-actions" : tab === "chats" ? "inbox" : tab) : ALL_LEAVES.find((l) => !l.path.includes("?") && rest.startsWith(l.path))?.key;
+  const current = rest.startsWith("/inbox") ? (tab === "actions" || !tab ? "pending-actions" : tab === "chats" ? "inbox" : tab) : ALL_LEAVES.find((l) => !l.path.includes("?") && !l.path.includes("#") && (rest === l.path || rest.startsWith(l.path + "/")))?.key;
   const currentGroup = rest.startsWith("/inbox") ? "Inbox" : current === "team" ? "Account" : current === "help" ? "Assistant" : menus.find((m) => m.items?.some((i) => i.key === current))?.name;
 
   return (
     <Ctx.Provider value={info}>
+      <DragHand />
       {!info.isAgency && <PortalBoot kind="client" />}
       <AssistantProvider accountId={info.accountId} accountName={info.accountName} onOpenChange={setAssistantOpen}>
         <a className="skip" href="#main">Skip to content</a>
@@ -173,7 +184,7 @@ function ShellNav({ info, base, menus, current, currentGroup, suppress, item, on
   ];
   return (
     <Navigation
-      brand={{ label: <>{process.env.NEXT_PUBLIC_PRODUCT_NAME ?? "pms"}<span>.</span></>, href: `${base}/overview`, aria: "Go to Overview" }}
+      brand={{ label: <>{PRODUCT}<span>.</span></>, href: `${base}/overview`, aria: "Go to Overview" }}
       home={{ label: "Overview", href: `${base}/overview` }}
       menus={menus}
       utilities={utilities}

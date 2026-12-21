@@ -4,9 +4,10 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errMsg, newRequestId } from "@/lib/client/api";
 import { useAccount } from "@/components/Shell";
+import { ScopeSummary } from "@/components/scope/ScopeSummary";
 import { Empty, ErrorState, Loading, PageHead, Success, When } from "@/components/ui";
 
-type Line = { id: string; period: string; category: string; original: number; approvedExtras: number; delivered: number; remaining: number; unauthorised: number; originalOverflow: number; fulfilment: number | null };
+type Line = { id: string; period: string; category: string; original: number; approvedExtras: number; authorised: number; delivered: number; remaining: number; unauthorised: number; originalOverflow: number; fulfilment: number | null };
 type Change = { id: string; scope_line_id: string; category: string; period: string; units: number; reason: string; status: string; cost_minor: number | null; currency: string | null; schedule_impact: string | null; revision: number; created_at: string };
 type Quote = { cost: string; currency: string; impact: string };
 
@@ -15,7 +16,7 @@ export default function ScopePage() {
   const sp = useSearchParams();
   const qc = useQueryClient();
   const period = sp.get("period") ?? "";
-  const q = useQuery({ queryKey: ["scope", acct.accountId, period], queryFn: () => api<{ lines: Line[]; changes: Change[]; canDecideCommercial: boolean }>(`/api/portal/clients/${acct.accountId}/scope${period ? `?period=${period}` : ""}`) });
+  const q = useQuery({ queryKey: ["scope", acct.accountId, period], queryFn: () => api<{ lines: Line[]; changes: Change[]; previewOverflow: boolean; canDecideCommercial: boolean }>(`/api/portal/clients/${acct.accountId}/scope${period ? `?period=${period}` : ""}`) });
   const [req, setReq] = useState({ scopeLineId: "", units: 1, reason: "" });
   const [quote, setQuote] = useState<Record<string, Quote>>({});
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -48,9 +49,11 @@ export default function ScopePage() {
   const label = (c: string) => c.replace(/_/g, " ");
   const setQ = (id: string, patch: Partial<Quote>) => setQuote({ ...quote, [id]: { ...(quote[id] ?? { cost: "", currency: "INR", impact: "" }), ...patch } });
 
+  const records = (q.data?.lines ?? []).map(line => ({ ...line, category: label(line.category), pending: q.data?.changes.filter(c => c.scope_line_id === line.id && c.status === "quoted").reduce((sum, c) => sum + c.units, 0) }));
+
   return (
     <>
-      <PageHead eyebrow="Projects" title="Scope of Work" />
+      <PageHead eyebrow="Projects" title="Scope of Work Check" />
       {msg && (msg.ok ? <Success>{msg.text}</Success> : <div className="alert error" role="alert">{msg.text}</div>)}
       {q.isLoading && <Loading />}
       {q.isError && <ErrorState error={q.error} onRetry={() => q.refetch()} />}
@@ -59,25 +62,7 @@ export default function ScopePage() {
           {q.data.lines.length === 0 ? (
             <Empty>No contracted scope recorded for this period.</Empty>
           ) : (
-            <div className="card table-wrap">
-              <table className="table">
-                <thead><tr><th>Month</th><th>Type</th><th>Contracted</th><th>Approved extras</th><th>Delivered</th><th>Remaining</th><th>Original fulfilment</th><th>Unauthorised</th></tr></thead>
-                <tbody>
-                  {q.data.lines.map((l) => (
-                    <tr key={l.id}>
-                      <td>{l.period}</td>
-                      <td style={{ textTransform: "capitalize" }}>{label(l.category)}</td>
-                      <td>{l.original === 0 ? "No contracted units" : l.original}</td>
-                      <td>{l.approvedExtras}</td>
-                      <td>{l.delivered}</td>
-                      <td>{l.remaining}</td>
-                      <td>{l.fulfilment == null ? "No eligible items" : `${Math.round(l.fulfilment * 100)}%`}</td>
-                      <td>{l.unauthorised ? <span className="badge red">{l.unauthorised}</span> : 0}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ScopeSummary key={acct.accountId} records={records} timezone={acct.timezone} previewOverflow={q.data.previewOverflow} />
           )}
           {!acct.isAgency && q.data.lines.length > 0 && (
             <form className="card stack" onSubmit={(e) => { e.preventDefault(); setMsg(null); request.mutate(); }}>
@@ -95,7 +80,7 @@ export default function ScopePage() {
               </div>
             </form>
           )}
-          <section className="card">
+          <section className="card" id="change-requests">
             <h2>Change requests</h2>
             {q.data.changes.length === 0 ? (
               <p className="small muted">No change requests.</p>

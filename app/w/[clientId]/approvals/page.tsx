@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/client/api";
@@ -27,13 +28,13 @@ export default function ApprovalsPage() {
         {q.isLoading && <Loading />}
         {q.isError && <ErrorState error={q.error} onRetry={() => q.refetch()} />}
         {q.data && rows.length === 0 && <Empty>{tab === "pending" ? "No versions are waiting for review." : "No decided versions yet."}</Empty>}
-        <div className="grid cols-3">
+        <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 280px), 1fr))" }}>
           {rows.map((r) => (
-            <Link key={r.version_id} href={`${base}/approvals/${r.id}?version=${r.version_id}`} className="card" style={{ textDecoration: "none", display: "grid", gap: 10 }}>
-              <div className="creative" style={{ aspectRatio: "4/3", borderRadius: 8, overflow: "hidden", display: "grid", placeItems: "center", border: "1px solid var(--line)" }}>
+            <Link key={r.version_id} href={`${base}/approvals/${r.id}?version=${r.version_id}`} className="card" style={{ textDecoration: "none", display: "flex", flexDirection: "column", gap: 10, overflowWrap: "anywhere" }}>
+              <div className="creative" style={{ height: "clamp(140px, 21svh, 184px)", borderRadius: 8, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid var(--line)" }}>
                 {r.cover_file_id ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={`/api/portal/clients/${acct.accountId}/files/${r.cover_file_id}/download?inline=1`} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                  <img src={`/api/portal/clients/${acct.accountId}/files/${r.cover_file_id}/download?inline=1`} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
                 ) : <span className="muted small">No preview</span>}
               </div>
               <div className="spread"><strong>{r.title}</strong><span className="badge">V{r.seq}</span></div>
@@ -43,6 +44,9 @@ export default function ApprovalsPage() {
                 {r.review_due_at && r.status === "in_review" && <span className="muted">Due <When at={r.review_due_at} tz={acct.timezone} /></span>}
                 <span className="muted">{r.rounds} revision round{r.rounds === 1 ? "" : "s"}</span>
               </div>
+              <span className="spread small" style={{ marginTop: "auto", paddingTop: 10, borderTop: "1px solid var(--line)", color: "var(--action)" }}>
+                Open Version Viewer <ArrowUpRight size={16} aria-hidden />
+              </span>
             </Link>
           ))}
         </div>

@@ -68,8 +68,10 @@ export async function getDeliverable(ctx: AccessCtx, id: string) {
     `select v.id, v.seq, v.status, v.caption, v.change_note, v.created_at, v.published_at, v.review_due_at, v.reviewer_user_id,
             su.display_name submitted_by, ru.display_name reviewer_name,
             case when $2::boolean then v.qa_checks else null end qa_checks, v.qa_at is not null qa_signed,
+            case when $2::boolean then v.manifest_hash end manifest_hash,
+            case when $2::boolean then v.qa_at end qa_at, case when $2::boolean then qa.display_name end qa_name,
             (select t.id from portal.threads t where t.anchor_kind = 'version' and t.anchor_id = v.id) thread_id
-       from portal.versions v join portal.users su on su.id = v.submitted_by left join portal.users ru on ru.id = v.reviewer_user_id
+       from portal.versions v join portal.users su on su.id = v.submitted_by left join portal.users ru on ru.id = v.reviewer_user_id left join portal.users qa on qa.id=v.qa_by
       where v.deliverable_id = $1 and ($2::boolean or ${CLIENT_VISIBLE_VERSION}) order by v.seq`,
     [d.id, ctx.isAgency],
   );
@@ -88,8 +90,13 @@ export async function getDeliverable(ctx: AccessCtx, id: string) {
       ])
     : [[], [], []];
   const rounds = decisions.filter((x) => x.outcome === "changes_requested").length;
+  // Optional read-only examples, never counted as submitted versions or revisions.
+  const demoIds = (process.env.PORTAL_VERSION_DEMO_FILES ?? "").split(",").map(id => id.trim()).filter(isUuid);
+  const demoViewer = versions.length === 1 && versions[0].seq === 1 && files.length === 1
+    && demoIds.includes(files[0].file_id) && files[0].mime.startsWith("image/");
   return {
     ...d,
+    demoViewer,
     rounds,
     canDecide: canDecideCreative(ctx),
     versions: versions.map((v) => ({
@@ -141,7 +148,7 @@ export async function createVersion(ctx: AccessCtx, deliverableId: string, input
 }
 
 /** PM/BM sign-off. A failed check needs a reasoned exception. The manifest hash is recorded with the sign-off. */
-export async function signOffQa(ctx: AccessCtx, versionId: string, input: { requestId: string; checks: Record<string, "pass" | "fail" | "needs_review">; exceptionReason?: string }) {
+export async function signOffQa(ctx: AccessCtx, versionId: string, input: { requestId: string; checks: Record<string, "pass" | "fail" | "needs_review">; exceptionReason?: string; evidence?: Record<string, string[]> }) {
   requirePM(ctx);
   const v = await loadVersion(ctx, versionId);
   const missing = QA_CHECKS.filter((k) => !input.checks[k]);
@@ -151,7 +158,7 @@ export async function signOffQa(ctx: AccessCtx, versionId: string, input: { requ
   return runCommand(ctx, "version.qa", input.requestId, { versionId, ...input }, async (c) => {
     const cur = await c.query<{ status: string }>(`select status from portal.versions where id=$1 for update`, [v.id]);
     if (cur.rows[0].status !== "draft") throw conflict("This version has already been signed off.");
-    await c.query(`update portal.versions set status='qa_passed', qa_by=$2, qa_at=$3, qa_checks=$4 where id=$1`, [v.id, ctx.user.id, now(), JSON.stringify({ ...input.checks, exceptionReason: input.exceptionReason ?? null, manifestHash: v.manifest_hash })]);
+    await c.query(`update portal.versions set status='qa_passed', qa_by=$2, qa_at=$3, qa_checks=$4 where id=$1`, [v.id, ctx.user.id, now(), JSON.stringify({ ...input.checks, exceptionReason: input.exceptionReason ?? null, evidence: input.evidence ?? null, manifestHash: v.manifest_hash })]);
     return { id: v.id, status: "qa_passed" };
   });
 }
@@ -165,6 +172,8 @@ export async function publishVersion(ctx: AccessCtx, versionId: string, input: {
   if (Number.isNaN(due.getTime()) || due.getTime() <= now().getTime()) throw invalid({ reviewDueAt: "Choose a future due time." });
   return runCommand(ctx, "version.publish", input.requestId, { versionId, ...input }, async (c) => {
     const d = await c.query<{ id: string; project_id: string; title: string; active_version_id: string | null }>(`select id, project_id, title, active_version_id from portal.deliverables where id=$1 for update`, [v.deliverable_id]);
+    const newest = await one<{ id: string }>("select id from portal.versions where deliverable_id=$1 order by seq desc limit 1", [v.deliverable_id], c);
+    if (newest?.id !== v.id) throw conflict("A newer version was prepared. Open it in the Agency desk before publishing.");
     const cur = await c.query<{ status: string; manifest_hash: string; qa_checks: { manifestHash?: string } | null }>(`select status, manifest_hash, qa_checks from portal.versions where id=$1 for update`, [v.id]);
     if (cur.rows[0].status !== "qa_passed") throw conflict(cur.rows[0].status === "draft" ? "Sign off QA before publishing." : "This version was already published.");
     if (cur.rows[0].qa_checks?.manifestHash !== cur.rows[0].manifest_hash) throw conflict("The files changed after QA. Sign off again.");
@@ -291,4 +300,21 @@ export async function decide(ctx: AccessCtx, deliverableId: string, input: { req
 
 export async function deliverableRevision(ctx: AccessCtx, id: string) {
   return (await loadDeliverable(ctx, id)).revision;
+}
+
+
+export async function getVersionLogoFiles(ctx: AccessCtx, versionId: string, logoId: string) {
+  requireAgency(ctx);
+  const version = await loadVersion(ctx, versionId);
+  const files = await q<{ filename: string; verified_mime: string; storage_key: string; bytes: number }>(
+    `select f.filename, f.verified_mime, f.storage_key, f.bytes::int, coalesce(vf.slide_no, 0) slide_no
+       from portal.files f left join portal.version_files vf on vf.file_id=f.id and vf.version_id=$1
+      where f.tenant_id=$2 and f.account_id=$3 and f.state='clean'
+        and (vf.version_id=$1 or (f.id=$4 and f.purpose in ('brand','reference')))
+      order by case when f.id=$4 then 0 else 1 end, vf.slide_no`,
+    [version.id, ctx.tenantId, ctx.accountId, logoId],
+  );
+  const logo = await one("select 1 from portal.files where id=$1 and tenant_id=$2 and account_id=$3 and state='clean' and purpose in ('brand','reference')", [logoId, ctx.tenantId, ctx.accountId]);
+  if (!logo || files.length < 2) throw notFound();
+  return files;
 }

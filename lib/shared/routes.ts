@@ -10,6 +10,7 @@ export const NAV: NavGroup[] = [
   {
     key: "approvals", label: "Approvals", path: "/approvals", items: [
       { key: "approvals", label: "Approval Studio", path: "/approvals", description: "Review versions, pin feedback and approve" },
+      { key: "quality", label: "Quality Check", path: "/agency#quality", description: "Check artwork against the approved specification and sign it off", agencyOnly: true },
       { key: "briefs", label: "Briefs & Requests", path: "/briefs", description: "Monthly briefs, one-off requests and receipts" },
     ],
   },
@@ -17,7 +18,9 @@ export const NAV: NavGroup[] = [
     key: "projects", label: "Projects", path: "/projects", items: [
       { key: "projects", label: "My Projects & Tasks", path: "/projects", description: "Shared projects, tasks, activity and chat" },
       { key: "timeline", label: "Timeline & Blockers", path: "/timeline", description: "Original, forecast, agreed and actual dates" },
-      { key: "scope", label: "Scope of Work", path: "/scope", description: "Contracted, delivered and extra units" },
+      { key: "gantt", label: "Gantt Chart", path: "/gantt", description: "Campaign workflow and what-if project schedules" },
+      { key: "risk", label: "Risk Radar", path: "/risk", description: "Deadlines, dependencies, pending approvals and scope risks" },
+      { key: "scope", label: "Scope of Work Check", path: "/scope", description: "Contracted, delivered and extra units" },
     ],
   },
   {
@@ -32,7 +35,7 @@ export const NAV: NavGroup[] = [
       { key: "meetings", label: "Meetings & Decisions", path: "/meetings", description: "Agendas, decisions and follow-ups" },
     ],
   },
-  { key: "insights", label: "Insights", path: "/reports", items: [{ key: "reports", label: "Reports & Collaboration", path: "/reports", description: "Collaboration scorecard, delivery summary and monthly reports" }] },
+  { key: "insights", label: "Insights", path: "/reports", items: [{ key: "reports", label: "Reports & Collaboration", path: "/reports", description: "Collaboration scorecard, delivery summary and monthly reports" }, { key: "social-report", label: "Social Media Report", path: "/social-report", description: "Upload a PDF and explore insights from its metrics" }] },
 ];
 
 /** The Inbox utility menu. Pending actions is listed first: it is the queue that needs you. */

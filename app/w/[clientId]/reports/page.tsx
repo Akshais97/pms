@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Download, Printer } from "lucide-react";
@@ -113,6 +114,7 @@ export default function ReportsPage() {
   return (
     <>
       <PageHead eyebrow={acct.isAgency ? "Chlear internal workspace" : "Client workspace"} title="Reports & collaboration">
+        <Link className="btn sm" href={`/w/${acct.accountId}/social-report`}>Social Media Report</Link>
         {valid && q.data && <>
           <a className="btn no-print" href={`${url}/export?${qs}`}><Download size={16} aria-hidden />Export CSV</a>
           <button className="btn no-print" onClick={() => window.print()}><Printer size={16} aria-hidden />Print / PDF</button>

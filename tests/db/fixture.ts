@@ -67,6 +67,7 @@ export async function dropWorld(w: { t1: string; t2: string }) {
     `delete from portal.versions where deliverable_id in (select id from portal.deliverables where tenant_id = any($1::uuid[]))`, `delete from portal.deliverables where tenant_id = any($1::uuid[])`,
     `delete from portal.brief_reviews where brief_id in (select id from portal.briefs where tenant_id = any($1::uuid[]))`,
     `delete from portal.brief_submissions where brief_id in (select id from portal.briefs where tenant_id = any($1::uuid[]))`, `delete from portal.briefs where tenant_id = any($1::uuid[])`,
+    `delete from portal.social_reports where tenant_id = any($1::uuid[])`,
     `delete from portal.files where tenant_id = any($1::uuid[])`, `delete from portal.tasks where tenant_id = any($1::uuid[])`, `delete from portal.projects where tenant_id = any($1::uuid[])`,
     `delete from portal.memberships where tenant_id = any($1::uuid[])`, `delete from portal.accounts where tenant_id = any($1::uuid[])`, `delete from portal.users where tenant_id = any($1::uuid[])`, `delete from portal.tenants where id = any($1::uuid[])`,
   ]) await q(s, [t]);

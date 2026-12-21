@@ -4,9 +4,10 @@ import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { ConsentProvider } from "@/components/CookieConsent";
 import { CONSENT_COOKIE, parseConsent } from "@/lib/shared/cookie-consent";
+import { PRODUCT } from "@/lib/shared/brand";
 
 export const metadata: Metadata = {
-  title: { default: process.env.PORTAL_PRODUCT_NAME ?? "Client Portal", template: `%s · ${process.env.PORTAL_PRODUCT_NAME ?? "Client Portal"}` },
+  title: { default: PRODUCT, template: `%s · ${PRODUCT}` },
   description: "Briefs, approvals and deadlines shared with your agency.",
   robots: { index: false, follow: false },
 };

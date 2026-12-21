@@ -11,6 +11,7 @@ export type AccessCtx = {
   tenantId: string;
   accountId: string;
   accountName: string;
+  campaignMonth?: string;
   timezone: string;
   role: Role;
   capabilities: Capability[];
@@ -29,8 +30,8 @@ export const isUuid = (s: unknown): s is string => typeof s === "string" && UUID
  */
 export async function resolveAccount(user: SessionUser, accountId: string, db?: Db): Promise<AccessCtx> {
   if (!isUuid(accountId)) throw notFound();
-  const row = await one<{ name: string; timezone: string; role: Role; capabilities: Capability[]; portal_enabled: boolean; any_approver: boolean | null }>(
-    `select a.name, a.timezone, m.role, m.capabilities, a.portal_enabled, (a.settings->>'anyApproverCanDecide')::boolean any_approver
+  const row = await one<{ name: string; timezone: string; role: Role; capabilities: Capability[]; portal_enabled: boolean; campaign_month: string | null; any_approver: boolean | null }>(
+    `select a.name, a.timezone, a.settings->>'campaignMonth' campaign_month, m.role, m.capabilities, a.portal_enabled, (a.settings->>'anyApproverCanDecide')::boolean any_approver
        from portal.memberships m
        join portal.accounts a on a.id = m.account_id and a.tenant_id = m.tenant_id
       where m.account_id = $1 and m.user_id = $2 and m.tenant_id = $3 and m.active and m.revoked_at is null`,
@@ -47,6 +48,7 @@ export async function resolveAccount(user: SessionUser, accountId: string, db?: 
     tenantId: user.tenantId,
     accountId,
     accountName: row.name,
+    campaignMonth: row.campaign_month ?? undefined,
     timezone: row.timezone,
     role: row.role,
     capabilities: row.capabilities ?? [],

@@ -33,6 +33,7 @@ export default async function WorkspaceLayout({ children, params }: { children: 
       info={{
         accountId: ctx.accountId,
         accountName: ctx.accountName,
+        campaignMonth: ctx.campaignMonth,
         timezone: ctx.timezone,
         role: ctx.role,
         isAgency: ctx.isAgency,

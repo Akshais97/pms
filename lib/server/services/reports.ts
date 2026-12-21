@@ -1,5 +1,6 @@
 import "server-only";
 import { isUuid, type AccessCtx } from "../access";
+import { localDate } from "../calendar";
 import { now } from "../clock";
 import { invalid } from "../errors";
 import { q } from "../db";
@@ -53,7 +54,7 @@ export async function exportCsv(ctx: AccessCtx, f: ReportFilters) {
     ["summary", "completed_deliverables", m.completedDeliverables],
     ["summary", "client_dependencies_overdue", m.clientOverdue],
     ["summary", "agency_tasks_overdue", m.agencyOverdue],
-    ...["client", "agency", "external"].map(side => ["summary", side + "_delay_hours", m.delayWorkingHoursBySide?.[side] ?? "None recorded"]),
+    ...["client", "agency", "external"].map(side => ["summary", side + "_delay_hours", m.delayWorkingHoursBySide ? m.delayWorkingHoursBySide[side] ?? "None recorded" : "No calendar"]),
     ["summary", "progress", pct(m.progress), m.progress?.numerator ?? "", m.progress?.denominator ?? ""],
     ["summary", "pending_reviews", m.pendingReviews, "", ""],
     ["summary", "revision_rounds", m.revisionRounds, "", ""],
@@ -73,5 +74,5 @@ export async function exportCsv(ctx: AccessCtx, f: ReportFilters) {
   );
   for (const d of decisions) rows.push([d.id, d.title, `V${d.seq}`, d.outcome, d.decided_at, d.display_name, d.name]);
   const csv = rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
-  return new Response(csv, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="report-${f.period.from.toISOString().slice(0, 10)}.csv"`, "Cache-Control": "no-store" } });
+  return new Response(csv, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="report-${localDate(f.period.from, ctx.timezone)}.csv"`, "Cache-Control": "no-store" } });
 }

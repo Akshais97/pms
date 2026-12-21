@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { expectNoRawErrors, signIn } from "./helpers";
+import { expectNoRawErrors, interactive, signIn } from "./helpers";
 
 const PAGES = ["overview", "approvals", "briefs", "projects", "timeline", "calendar", "campaigns", "scope", "files", "meetings", "reports", "inbox", "inbox?tab=reminders", "team", "help"];
 const SHOTS = path.resolve(__dirname, "..", "..", ".data", "e2e-shots");
@@ -39,9 +39,27 @@ test("a client cannot open another client's workspace, page or agency desk", asy
   await b.page.context().close();
 });
 
+test("inbox hydrates cleanly when the menu loads its data first", async ({ browser }) => {
+  const { page, accountId } = await signIn(browser, "a-approver");
+  const storageState = await page.context().storageState();
+  await page.context().close();
+  const errors: string[] = [];
+  // A race on a first visit: each load starts with an empty cache.
+  for (let i = 0; i < 8; i++) {
+    const ctx = await browser.newContext({ storageState });
+    const first = await ctx.newPage();
+    first.on("pageerror", (e) => errors.push(e.message));
+    await first.goto(`/w/${accountId}/inbox?tab=chats`);
+    await expect(first.getByPlaceholder("Search conversations")).toBeVisible();
+    await ctx.close();
+  }
+  expect(errors).toEqual([]);
+});
+
 test("top navigation works from the keyboard and returns focus", async ({ browser }) => {
   const { page, accountId } = await signIn(browser, "a-contributor");
   await page.goto(`/w/${accountId}/overview`);
+  await interactive(page);
   const approvals = page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Approvals" });
   await approvals.focus();
   await page.keyboard.press("ArrowDown");
@@ -59,6 +77,7 @@ test("top navigation works from the keyboard and returns focus", async ({ browse
 test("assistant opens from the corner launcher and shortcut, answers or degrades, and returns focus", async ({ browser }) => {
   const { page, accountId } = await signIn(browser, "a-approver");
   await page.goto(`/w/${accountId}/overview`);
+  await interactive(page);
   await page.keyboard.press("Control+k");
   const dialog = page.getByRole("dialog", { name: "Ask my AI" });
   await expect(dialog).toBeVisible();
@@ -77,7 +96,7 @@ test("assistant opens from the corner launcher and shortcut, answers or degrades
   await page.context().close();
 });
 
-test("landing: product menu, log-in button, cookie choice and deep links", async ({ browser }) => {
+test("landing: section links, log-in button, Google placeholder, cookie choice and deep links", async ({ browser }) => {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await page.goto("/");
@@ -87,11 +106,14 @@ test("landing: product menu, log-in button, cookie choice and deep links", async
   await expect(banner).toBeHidden();
   expect((await ctx.cookies()).find((c) => c.name === "pp_consent")?.value).toBe("necessary");
   const nav = page.getByRole("navigation", { name: "Main" });
-  await nav.getByRole("button", { name: "Platform" }).click();
-  await expect(nav.getByRole("link", { name: /Campaign calendar/ })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await nav.getByRole("link", { name: "Workflow" }).click();
+  await expect(page).toHaveURL(/#workflow$/);
+  await expect(nav.getByRole("button")).toHaveCount(1);
   await nav.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("dialog", { name: "Log in" })).toBeVisible();
+  const login = page.getByRole("dialog", { name: "Log in" });
+  await expect(login).toBeVisible();
+  await login.getByRole("button", { name: "Sign in with Google" }).click();
+  await expect(login.getByRole("status")).toContainText("Google sign-in isn’t available yet");
   await page.keyboard.press("Escape");
   // Signed-out deep link asks to log in; the banner stays dismissed on reload.
   await page.goto("/go/approvals");

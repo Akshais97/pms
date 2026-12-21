@@ -7,7 +7,16 @@ loadPortalEnv(process.cwd());
 const nextConfig: NextConfig = {
   devIndicators: false,
   poweredByHeader: false,
-  serverExternalPackages: ["pg"],
+  serverExternalPackages: ["pg", "pdfjs-dist", "@napi-rs/canvas"],
+  // PDF.js loads its worker and native canvas dynamically in Node.
+  outputFileTracingIncludes: {
+    "/api/portal/clients/*/social-reports/**": [
+      "./crash.club - SM September 2026 (1).pdf",
+      "./node_modules/pdfjs-dist/package.json",
+      "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+      "./node_modules/@napi-rs/canvas*/**/*",
+    ],
+  },
   async headers() {
     return [{
       source: "/:path*",

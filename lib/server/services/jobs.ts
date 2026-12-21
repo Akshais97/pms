@@ -1,5 +1,6 @@
 import "server-only";
 import nodemailer, { type Transporter } from "nodemailer";
+import { PRODUCT } from "../../shared/brand";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pool, q, tx } from "../db";
@@ -133,8 +134,7 @@ function smtpClient(): Transporter {
 export const smtpTransport: MailTransport = {
   name: "smtp",
   async send(m) {
-    const product = process.env.PORTAL_PRODUCT_NAME ?? "Client portal";
-    const from = process.env.SMTP_FROM || `${product} <${process.env.SMTP_USER}>`;
+    const from = process.env.SMTP_FROM || `${PRODUCT} <${process.env.SMTP_USER}>`;
     try {
       const info = await smtpClient().sendMail({ from, to: m.to, subject: m.subject, text: m.text, messageId: `<${m.idempotencyKey.replace(/[^A-Za-z0-9.:_-]/g, "-")}@portal>` });
       if (info.rejected?.length) throw new Error("rejected");

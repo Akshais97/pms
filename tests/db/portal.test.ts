@@ -272,8 +272,18 @@ describe("T04 version review loop", () => {
       expect(report.completedDeliverables).toBe(1);
       expect(report.approvalTurnaround).toEqual({ value: 1, numerator: 2, denominator: 2 });
       expect(report.feedbackWithinSla).toEqual(report.approvalTurnaround);
-      const csv = await (await exportCsv(a, filters)).text();
+      const response = await exportCsv(a, filters);
+      expect.soft(response.headers.get("content-disposition")).toContain("report-2027-01-01.csv");
+      const csv = await response.text();
       expect(csv).toContain("summary,feedback_within_sla,100%,2,2");
+      const [account] = await q("select settings from portal.accounts where id=$1", [w.B]);
+      try {
+        await q("update portal.accounts set settings=settings-'calendar' where id=$1", [w.B]);
+        const noCalendar = await exportCsv(b, { period: filters.period });
+        expect(await noCalendar.text()).toContain("summary,client_delay_hours,No calendar");
+      } finally {
+        await q("update portal.accounts set settings=$2 where id=$1", [w.B, account.settings]);
+      }
     } finally {
       setFakeNow(ist("2027-01-06T10:00:00"));
     }

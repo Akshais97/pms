@@ -1,0 +1,18 @@
+/* Adapted from Client_Portal_Agent_Kit/workshop/components/theme/theme.css. */
+html.theme-blend :not(.theme-switch *), html.theme-blend ::before, html.theme-blend ::after { transition: none !important; }
+
+.theme-switch {
+  position: relative; display: inline-flex; align-items: center; gap: 9px; min-height: 40px; padding: 8px 12px 8px 14px; border: 0; background: none; cursor: pointer;
+  font: 13px/1 var(--mono); letter-spacing: .02em; text-transform: uppercase; color: var(--ink);
+}
+/* The small corner mark beside the label in the clip. It opens into a frame on hover. */
+.theme-switch > i { position: absolute; left: 4px; top: 6px; width: 8px; height: 8px; border: 1.5px solid; border-color: currentColor transparent transparent currentColor; transition: width .28s cubic-bezier(.2, .8, .2, 1), height .28s cubic-bezier(.2, .8, .2, 1), border-color .28s; }
+.theme-switch:hover > i { width: calc(100% - 8px); height: calc(100% - 12px); border-color: currentColor; }
+.theme-switch b { display: inline-block; min-width: 3ch; font-weight: 400; color: var(--action); }
+.theme-switch svg { overflow: visible; }
+.theme-switch .orb { fill: currentColor; transform-origin: 12px 12px; transition: scale .42s cubic-bezier(.2, .8, .2, 1); }
+.theme-switch .bite { transition: translate .42s cubic-bezier(.2, .8, .2, 1); }
+.theme-switch .rays { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; transform-origin: 12px 12px; transition: scale .42s cubic-bezier(.2, .8, .2, 1), rotate .42s cubic-bezier(.2, .8, .2, 1), opacity .2s; }
+.theme-switch[aria-checked="false"] .orb { scale: .62; }
+.theme-switch[aria-checked="false"] .bite { translate: 14px -12px; }
+.theme-switch[aria-checked="true"] .rays { scale: .4; rotate: -60deg; opacity: 0; }

@@ -161,7 +161,13 @@ export default function CalendarPage() {
         .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:repeat(6,1fr);gap:6px;flex:1;background:var(--surface-2);padding:6px;border-radius:12px;border:1px solid var(--line)}
         .cal-loading{display:grid;place-items:center;flex:1;color:var(--muted)}
         .cal-cell{display:flex;flex-direction:column;align-items:stretch;text-align:left;border-radius:8px;padding:8px;min-height:85px;cursor:pointer;border:1px solid var(--line);background:var(--surface);transition:all .15s ease;min-width:0}
+        @media (hover:hover){
+          .cal-cell:hover{border-color:var(--action);background:color-mix(in srgb,var(--pink) 4%,var(--surface));box-shadow:0 6px 16px rgba(0,0,0,.1);transform:translateY(-2px)}
+          .cal-cell:hover .cal-num{color:var(--action)}
+        }
+        @media (prefers-reduced-motion:reduce){.cal-cell:hover{transform:none}}
         .cal-cell.out{background:transparent;border:none;opacity:.4}
+        @media (hover:hover){.cal-cell.out:hover{background:var(--surface);opacity:.75}}
         .cal-cell.today{border:2px solid var(--agency)}
         .cal-cell.sel{border:1px solid var(--pink);background:color-mix(in srgb,var(--pink) 8%,var(--surface))}
         .cal-num{font-size:12px;font-weight:500;margin-bottom:4px;display:flex;justify-content:space-between;align-items:center}

@@ -290,3 +290,10 @@ body:has(.main .report-filters) .ask-launch { position:absolute; bottom:max(24px
 .landing .roll { display: flex; overflow: hidden; line-height: 1.35; white-space: pre; }
 .landing .roll span { position: relative; transition: transform 480ms cubic-bezier(.65, 0, .15, 1); }
 .landing .roll span::after { content: attr(data-letter); position: absolute; top: 100%; left: 0; }
+
+/* Two-word logo stays on one line at its own width. */
+.kit-nav .bar .brand { white-space: nowrap; flex: none; }
+@media (min-width: 891px) and (max-width: 960px) { .kit-nav .bar .brand { font-size: 22px; } }
+@media (max-width: 400px) { .kit-nav .bar .brand { font-size: 22px; } }
+@media (max-width: 340px) { .kit-nav .bar .brand { font-size: 18px; padding-inline: 2px 4px; } }
+@media (min-width: 1061px) and (max-width: 1090px) { .kit-nav .bar .brand { font-size: 24px; } }

@@ -51,8 +51,14 @@ test("brief to approved V2 across separate sessions", async ({ browser }) => {
     await desk.getByLabel("Files in slide order").setInputFiles([pngFile(`v${seq}-slide1.png`, colour), pngFile(`v${seq}-slide2.png`, [colour[2], colour[0], colour[1]])]);
     if (note) await desk.getByLabel("Change note").fill(note);
     await desk.getByRole("button", { name: "Prepare version" }).click();
-    await expect(desk.getByText(`QA sign-off for V${seq}`)).toBeVisible();
-    for (const check of ["Spelling", "Logo", "Palette", "Offer terms", "Dimensions", "Product vs reference"]) await desk.getByRole("combobox", { name: new RegExp(`^${check}`) }).selectOption("pass");
+    await expect(desk.getByText(`Quality Check for V${seq}`)).toBeVisible();
+    for (const check of ["Scope and size", "Spelling and names", "Offer", "Brand colours", "Logo", "Product shape"]) {
+      const control = desk.getByRole("button", { name: new RegExp(`^${check} `) });
+      if ((await control.getAttribute("aria-expanded")) !== "true") await control.click();
+      const choices = desk.getByRole("group", { name: `Result for ${check}` });
+      await choices.locator("label").filter({ hasText: /^Pass$/ }).click();
+      await expect(choices.getByRole("radio", { name: "Pass", exact: true })).toBeChecked();
+    }
     await desk.getByRole("button", { name: "Sign off QA" }).click();
     await expect(desk.getByText(`Publish V${seq} to the client`)).toBeVisible();
     await desk.getByLabel("Approver").selectOption({ label: "Arjun (A approver)" });
@@ -111,28 +117,44 @@ test("brief to approved V2 across separate sessions", async ({ browser }) => {
   await stale.getByRole("button", { name: "Request changes" }).click();
   await stale.getByLabel(/What needs to change/).fill("Late second opinion");
   await stale.getByRole("button", { name: "Send change request" }).click();
-  await expect(stale.getByRole("alert")).toBeVisible();
-  await expect(stale.getByRole("alert")).not.toContainText(/\{|stack|SQL/);
+  // Scoped to the decision form: Next.js keeps its own role="alert" route announcer on the page.
+  const refused = stale.getByRole("region", { name: /Your decision on/ }).getByRole("alert");
+  await expect(refused).toBeVisible();
+  await expect(refused).not.toContainText(/\{|stack|SQL/);
   await expect(stale.getByLabel(/What needs to change/)).toHaveValue("Late second opinion"); // input preserved
+  // Still there once the refused tab has loaded the other person's decision.
+  await stale.getByRole("button", { name: "Show the decision" }).waitFor();
+  await expect(refused).toContainText("V2 has already been decided.");
+  await expect(stale.getByLabel(/What needs to change/)).toHaveValue("Late second opinion");
+  await stale.getByRole("button", { name: "Show the decision" }).click();
+  await expect(stale.getByText("V2 approved")).toBeVisible();
 
   // ── Persisted history, read from a brand-new session.
-  const fresh = await signIn(browser, "a-contributor");
+  const fresh = await signIn(browser, "a-contributor", { fresh: true });
   await fresh.page.goto(`/w/${A}/approvals?tab=history`);
   await fresh.page.getByRole("link", { name: /Carousel: winter linen/ }).click();
   await expect(fresh.page.getByText("V2 approved")).toBeVisible();
-  const history = await fresh.page.getByRole("complementary").innerText().catch(() => "");
-  expect(history.length).toBeGreaterThan(0);
+  const versionViewer = fresh.page.getByRole("region", { name: "Version Viewer" });
+  await versionViewer.getByRole("button", { name: /^V1 First version/ }).click();
+  await expect(versionViewer.getByText("Changes requested on V1")).toBeVisible();
+  await versionViewer.getByRole("button", { name: /^V2 Logo moved/ }).click();
+  await expect(versionViewer.getByText("V2 approved")).toBeVisible();
+  const bounds = await versionViewer.locator(".rv-target").boundingBox();
+  expect(bounds?.height).toBeLessThanOrEqual(315);
   await expectNoRawErrors(fresh.page);
 
   // Review screen evidence at desktop and phone widths (no horizontal overflow).
   const shots = path.resolve(__dirname, "..", "..", ".data", "e2e-shots");
   fs.mkdirSync(shots, { recursive: true });
+  await fresh.page.evaluate(() => window.scrollTo(0, 0));
   await fresh.page.screenshot({ path: path.join(shots, "desktop-review.png"), fullPage: true });
   const phone = await signIn(browser, "a-approver", { viewport: { width: 390, height: 844 } });
   await phone.page.goto(fresh.page.url());
   await expect(phone.page.getByText("V2 approved")).toBeVisible();
   await phone.page.waitForLoadState("networkidle");
   expect(await phone.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  const olderVersion = phone.page.getByRole("button", { name: /^V1 First version/ });
+  expect((await olderVersion.boundingBox())?.height).toBeLessThan(90);
   await phone.page.screenshot({ path: path.join(shots, "mobile-review.png"), fullPage: true });
 
   for (const s of [contributor, approver, pm, fresh, phone]) await s.page.context().close();

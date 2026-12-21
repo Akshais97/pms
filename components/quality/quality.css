@@ -1,0 +1,106 @@
+/* Adapted from Client_Portal_Agent_Kit/workshop/components/quality/quality.css. */
+/* Quality control. The artwork stays in view; the open check decides what is drawn over it. */
+.qc { --out: cubic-bezier(.2, .9, .25, 1); display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px; align-items: start; }
+.qc p { margin: 0; }
+.qc b { font-weight: 500; }
+.qc-left { position: sticky; top: 110px; display: grid; justify-items: center; gap: 14px; }
+.qc-stage { position: relative; display: grid; place-items: center; width: min(100%, calc((100dvh - 410px) * var(--ratio)), calc(660px * var(--ratio))); min-width: 250px; border-radius: 6px; outline: 1.5px dashed color-mix(in srgb, var(--muted) 55%, transparent); outline-offset: 3px; background: repeating-linear-gradient(-45deg, transparent 0 7px, color-mix(in srgb, var(--danger) 20%, transparent) 7px 8px); }
+.qc-art { position: relative; width: 100%; height: 100%; animation: qc-show .45s var(--out); }
+.qc-art > img { display: block; width: 100%; height: 100%; user-select: none; }
+@keyframes qc-show { from { opacity: 0; transform: scale(.985); } }
+.qc-scan { position: absolute; inset: 0; overflow: hidden; }
+.qc-scan::after { content: ""; position: absolute; inset-inline: 0; height: 34%; background: linear-gradient(transparent, color-mix(in srgb, var(--pink) 42%, transparent)); border-bottom: 2px solid var(--pink); animation: qc-scan 1.1s ease-in-out 4; }
+@keyframes qc-scan { from { top: -36%; } to { top: 102%; } }
+
+/* Scope and size */
+.qc-rule { position: absolute; inset: 0; pointer-events: none; color: var(--green); }
+.qc-rule[data-bad] { color: var(--danger); }
+.qc-rule span { position: absolute; display: flex; align-items: center; gap: 8px; font: 13px/1 var(--mono); animation: qc-measure .6s var(--out); }
+.qc-rule span::before, .qc-rule span::after { content: ""; flex: 1; border-top: 1.5px solid currentColor; }
+.qc-rule span:first-child { top: -20px; inset-inline: 0; }
+.qc-rule span:last-child { right: calc(100% + 20px); top: 0; height: 100%; writing-mode: vertical-rl; rotate: 180deg; }
+.qc-rule span:last-child::before, .qc-rule span:last-child::after { border-top: 0; border-left: 1.5px solid currentColor; }
+@keyframes qc-measure { from { clip-path: inset(0 50%); opacity: 0; } to { clip-path: inset(-10px -10px); } }
+[data-view="dimensions"] { margin-top: 22px; }
+
+/* Brand colours */
+.qc-mask { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; animation: qc-mask .9s var(--out); }
+@keyframes qc-mask { from { clip-path: inset(0 0 100%); } to { clip-path: inset(0); } }
+
+/* Logo */
+.qc-stage[data-view="logo"] .qc-art { cursor: none; touch-action: none; }
+.qc-loupe { --x: .2; --y: .04; --zoom: 2.1; --half: calc(.34 * var(--ratio) / 2.1); position: absolute; left: calc(clamp(.34, var(--x), .66) * 100%); top: calc(clamp(var(--half), var(--y), 1 - var(--half)) * 100%); width: 68%; aspect-ratio: 2.1; translate: -50% -50%; border: 2px solid #fff; border-radius: 999px; overflow: hidden; background: var(--surface-2); box-shadow: 0 10px 34px rgb(0 0 0 / 45%); pointer-events: none; animation: qc-lens .35s var(--out); }
+/* The picture is as large as the artwork times the zoom, shifted so the point under the pointer is in the middle. */
+.qc-loupe i { position: absolute; left: 50%; top: 50%; width: calc(100% / .68 * var(--zoom)); aspect-ratio: var(--ratio); background-size: 100% 100%; transform: translate(calc(var(--x) * -100%), calc(var(--y) * -100%)); }
+@keyframes qc-lens { from { scale: 0; } }
+
+/* Product shape */
+.qc-fit { position: absolute; }
+.qc-fit-body { display: block; width: 100%; height: 100%; padding: 0; border: 1.5px solid var(--pink); background: none; touch-action: none; }
+/* Tinted so it can be told apart from the artwork under it. It is a ruler, not the creative, so the rule that keeps
+   creative in its own colours doesn't apply. */
+.qc-stage .qc-fit-body img { display: block; width: 100%; height: auto; transform-origin: 0 0; background: none; opacity: .6; filter: sepia(1) hue-rotate(275deg) saturate(5) !important; }
+.qc-corner { position: absolute; width: 20px; height: 20px; translate: -50% -50%; padding: 0; border: 2px solid #fff; border-radius: 50%; background: var(--pink); box-shadow: 0 2px 8px rgb(0 0 0 / 40%); touch-action: none; }
+.qc-corner::after { content: ""; position: absolute; inset: -12px; }
+.qc-fit :focus-visible { outline: 2px solid #1d1d1d; outline-offset: 2px; }
+.qc-fit output { position: absolute; left: 50%; bottom: calc(100% + 12px); translate: -50% 0; padding: 4px 10px; border-radius: 999px; background: #1d1d1d; color: #fff; font: 13px/1.3 var(--mono); white-space: nowrap; pointer-events: none; }
+
+.qc-stamp { position: absolute; right: -14px; bottom: 26px; display: grid; justify-items: center; padding: 10px 16px; border: 3px double #235f4b; border-radius: 8px; background: rgb(240 248 243 / 92%); color: #235f4b; font: 12px/1.35 var(--mono); rotate: -8deg; animation: qc-stamp .55s .1s cubic-bezier(.2, 1.4, .4, 1) both; }
+.qc-stamp b { font: 500 19px/1.2 var(--sans); letter-spacing: .06em; text-transform: uppercase; }
+@keyframes qc-stamp { from { scale: 2.6; opacity: 0; rotate: 6deg; } 55% { scale: .94; opacity: 1; } }
+
+.qc-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+.qc-strip button { position: relative; width: 46px; height: 56px; padding: 0; border: 1.5px solid transparent; border-radius: 5px; background: var(--surface-2); overflow: hidden; cursor: pointer; opacity: .65; transition: opacity .2s, border-color .2s; }
+.qc-strip button:is(:hover, [aria-pressed="true"]) { opacity: 1; }
+.qc-strip button[aria-pressed="true"] { border-color: var(--action); }
+.qc-strip img { width: 100%; height: 100%; object-fit: cover; }
+.qc-strip button span { position: absolute; right: 2px; bottom: 2px; min-width: 16px; border-radius: 3px; background: rgb(29 29 29 / 80%); color: #fff; font: 11px/16px var(--mono); }
+.qc-strip a { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; }
+
+.qc-right { display: grid; gap: 16px; }
+.main .qc-list { padding-block: 6px; }
+.qc-check + .qc-check { border-top: 1px solid var(--line); }
+.qc-check > button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
+.qc-check > button:hover > span { color: var(--action); }
+.qc-check em { font-style: normal; animation: qc-flip .45s calc(var(--i) * 80ms) var(--out) both; }
+@keyframes qc-flip { from { transform: rotateX(-90deg); opacity: 0; } }
+.qc-more { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .34s var(--out); }
+[data-on] > .qc-more { grid-template-rows: 1fr; }
+.qc-more > div { display: grid; gap: 12px; align-content: start; min-height: 0; overflow: hidden; padding: 0 2px 0 31px; visibility: hidden; transition: visibility .34s; }
+[data-on] > .qc-more > div { visibility: visible; }
+.qc-more > div::after { content: ""; height: 6px; }
+.qc-facts { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 14.5px; }
+.qc-copy { display: grid; gap: 5px; }
+.qc-copy blockquote { margin: 0; padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--bg) 56%, var(--surface)); font-size: 14.5px; white-space: pre-line; }
+.qc-copy mark { background: none; color: inherit; text-decoration: underline wavy var(--danger) 1.5px; text-underline-offset: 4px; }
+.qc-copy ul { margin: 0; padding: 0; list-style: none; }
+.qc-copy li { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14.5px; }
+.qc-copy li .btn { flex: none; }
+.qc-swatches { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 5px 0 0; padding: 0; list-style: none; }
+.qc-swatches li { display: flex; align-items: center; gap: 7px; }
+.qc-swatches i { width: 26px; height: 26px; border: 1px solid color-mix(in srgb, var(--ink) 25%, transparent); border-radius: 50%; }
+.qc-swatches small { font-size: 13px; }
+.qc-ref { display: grid; gap: 6px; justify-items: start; margin: 0; }
+.qc-ref img { max-width: min(100%, 300px); padding: 8px 12px; border-radius: 8px; background: #f7f1e7; }
+.qc-choose { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; border: 0; }
+.qc-choose label { position: relative; cursor: pointer; }
+.qc-choose input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: inherit; }
+.qc-choose span { display: block; padding: 7px 13px; border: 1px solid var(--line); border-radius: 999px; font-size: 14px; transition: background-color .2s, border-color .2s; }
+.qc-choose label:hover span { border-color: var(--muted); }
+.qc-choose input:checked + span { --tone: var(--green); border-color: var(--tone); background: color-mix(in srgb, var(--tone) 22%, transparent); }
+.qc-choose [data-tone="warn"] input:checked + span { --tone: var(--warn); }
+.qc-choose [data-tone="red"] input:checked + span { --tone: var(--danger); }
+.qc-choose input:focus-visible + span { outline: 2px solid var(--focus, var(--action)); outline-offset: 2px; }
+.qc-choose input:disabled + span { opacity: .45; cursor: not-allowed; }
+.qc-sign form { display: grid; gap: 12px; justify-items: start; }
+.qc-sign .field { width: 100%; }
+
+@media (prefers-reduced-motion: reduce) { .qc-scan, .qc-check em, .qc-stamp { animation: none !important; } .qc-scan::after { animation: none !important; top: 0; } }
+@media (max-width: 900px) {
+  .qc { grid-template-columns: minmax(0, 1fr); }
+  .qc-left { position: static; }
+  .qc-stage { width: min(calc(100% - 24px), 360px); }
+  .qc-stage[data-view="dimensions"] { width: min(calc(100% - 56px), 330px); margin-left: 30px; }
+  .qc-more > div { padding-left: 0; }
+  .qc-corner { width: 26px; height: 26px; }
+}

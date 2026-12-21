@@ -23,7 +23,7 @@
 .review-board .rv-tools {background:var(--surface)}
 .review-board .rv-tools span {color:var(--muted)}
 .review-board .rv-place {display:flex;align-items:center;gap:6px;color:var(--action);margin-right:auto;min-height:40px}
-.review-board .rv-grid {height:clamp(490px,calc(100svh - 280px),800px);grid-template-columns:clamp(118px,10vw,152px) minmax(0,1fr) clamp(312px,26vw,390px)}
+.review-board .rv-grid {height:clamp(380px,calc(100svh - 340px),450px);grid-template-columns:clamp(118px,10vw,152px) minmax(0,1fr) clamp(312px,26vw,390px)}
 .review-board .rv-pin {cursor:pointer}
 .review-board .rv-new {pointer-events:none}
 .review-board .rv-panel-head h2,.review-board .rv-rail h2 {font-size:17px}
@@ -50,11 +50,20 @@
 }
 @media(max-width:650px) {
  .review-board .rv-grid {display:flex}
- .review-board .rv-grid .rv-work {height:clamp(320px,51svh,510px)}
+ .review-board .rv-grid .rv-work {height:clamp(270px,38svh,310px)}
  .review-board .rv-pin {font-size:12px}
  .review-board .rv-place {gap:2px;font-size:12px}
  .review-board .rv-tools .rv-icon {width:32px}
  .review-board .rv-panel-head {padding:0 10px}
  .review-board .rv-tools span {max-width:80px}
  .review-board .rv-panel .pin-form {max-height:390px}
+}
+/* Keep the artwork compact while leaving the exact image box available for pins. */
+.review-board .rv-image {
+  width: calc(min(100cqw - 48px, 320px, (100cqh - 48px) * var(--ratio), 260px * var(--ratio)) * var(--zoom));
+}
+.review-board .rv-bed {padding:24px}
+@media(max-width:650px) {
+  .review-board .rv-image {width:calc(min(100cqw - 28px, 280px, (100cqh - 28px) * var(--ratio), 215px * var(--ratio)) * var(--zoom))}
+  .review-board .rv-bed {padding:14px}
 }

@@ -97,11 +97,22 @@ describe("meetings, reminders, reports, search and personal order", () => {
     expect((await listPublishedReports(await w.ctx("aContrib", w.A))).length).toBe(1);
     expect((await listPublishedReports(await w.ctx("bClient", w.B))).length).toBe(0);
   });
+  it("keeps the opening campaign month specific to the workspace", async () => {
+    await q("update portal.accounts set settings=jsonb_set(settings,'{campaignMonth}',to_jsonb($2::text)) where id=$1", [w.A, "2027-01"]);
+    expect((await w.ctx("aApprover", w.A)).campaignMonth).toBe("2027-01");
+    expect((await w.ctx("pm", w.A)).campaignMonth).toBe("2027-01");
+    expect((await w.ctx("bClient", w.B)).campaignMonth).toBeUndefined();
+  });
   it("campaign dates are set by the agency only and hidden from other accounts", async () => {
     const pm = await w.ctx("pm", w.A);
     const d = await createDeliverable(pm, { requestId: rid(), projectId: w.pA, title: "Launch post", category: "posts" });
     expect(await status(schedulePublish(await w.ctx("aApprover", w.A), d.id, { requestId: rid(), publishAt: ist("2027-01-08T10:45:00").toISOString(), channel: "Instagram" }))).toBe(403);
     await schedulePublish(pm, d.id, { requestId: rid(), publishAt: ist("2027-01-08T10:45:00").toISOString(), channel: "Instagram" });
+    await q("update portal.deliverables set campaign_name='Travel edit', creative_note='Proposed creator post' where id=$1", [d.id]);
+    const client = await campaignCalendar(await w.ctx("aApprover", w.A), ist("2027-01-01T00:00:00"), ist("2027-01-31T00:00:00"));
+    expect(client.scheduled.find(post => post.id === d.id)).toMatchObject({
+      campaign: "Travel edit", note: "Proposed creator post", state: "planned", version: null,
+    });
     const cal = await campaignCalendar(pm, ist("2027-01-01T00:00:00"), ist("2027-01-31T00:00:00"));
     expect(cal.scheduled.some((x) => x.id === d.id && x.localDate === "2027-01-08")).toBe(true);
     const other = await campaignCalendar(await w.ctx("bClient", w.B), ist("2027-01-01T00:00:00"), ist("2027-01-31T00:00:00"));

@@ -77,7 +77,7 @@ export function RemindersTab() {
   return (
     <div className="stack">
       <form className="card row" style={{ alignItems: "end", flexWrap: "wrap" }} onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
-        <label className="field" style={{ flex: 1, minWidth: 220 }}><span className="label">Remind me to</span><input className="input" required maxLength={300} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Send the February paid budget to Meera" />{fe.title && <span className="err">{fe.title}</span>}</label>
+        <label className="field" style={{ flex: 1, minWidth: 220 }}><span className="label">Remind me to</span><input className="input" required maxLength={300} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Send the February paid budget to Sakshi" />{fe.title && <span className="err">{fe.title}</span>}</label>
         <label className="field"><span className="label">When</span><input className="input" type="datetime-local" required value={form.remindAt} onChange={(e) => setForm({ ...form, remindAt: e.target.value })} />{fe.remindAt && <span className="err">{fe.remindAt}</span>}</label>
         <button className="btn primary" disabled={add.isPending}><BellPlus size={15} aria-hidden /> Add reminder</button>
         {add.isError && !Object.keys(fe).length && <span className="err" role="alert">{errMsg(add.error)}</span>}

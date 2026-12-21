@@ -1,7 +1,8 @@
 "use client";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Upload } from "lucide-react";
+import { Download, Folder, FolderOpen, Upload } from "lucide-react";
 import { api, errMsg, uploadFile } from "@/lib/client/api";
 import { useAccount } from "@/components/Shell";
 import { Empty, ErrorState, Loading, PageHead, Success, When } from "@/components/ui";
@@ -15,7 +16,17 @@ export default function FilesPage() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [purpose, setPurpose] = useState<"reference" | "brand">("reference");
-  const [filter, setFilter] = useState("");
+  const folders = { version: "Shared creative", brand: "Brand guidelines", reference: "References", brief: "Brief attachments" };
+  const params = useSearchParams();
+  const folder = params.get("folder") ?? "";
+  const filter = Object.hasOwn(folders, folder) ? folder : "";
+  function openFolder(key: string) {
+    const url = new URL(window.location.href);
+    if (key) url.searchParams.set("folder", key);
+    else url.searchParams.delete("folder");
+    window.history.pushState(null, "", url);
+    if (key === "brand" || key === "reference") setPurpose(key);
+  }
   const onFiles = async (list: FileList | null) => {
     if (!list?.length) return;
     setBusy(true);
@@ -23,6 +34,7 @@ export default function FilesPage() {
     try {
       for (const f of Array.from(list)) await uploadFile(acct.accountId, f, purpose);
       setMsg({ ok: true, text: "Uploaded and checked." });
+      if (filter && filter !== purpose) openFolder(purpose);
       qc.invalidateQueries({ queryKey: ["files", acct.accountId] });
     } catch (e) {
       setMsg({ ok: false, text: `${errMsg(e)} Nothing was linked.` });
@@ -50,15 +62,22 @@ export default function FilesPage() {
         </div>
         {msg && (msg.ok ? <Success>{msg.text}</Success> : <div className="alert error" role="alert">{msg.text}</div>)}
       </div>
-      <div className="row" style={{ marginBottom: 12 }}>
-        <label className="sr-only" htmlFor="ff">Filter</label>
-        <select id="ff" className="input" style={{ width: 200 }} value={filter} onChange={(e) => setFilter(e.target.value)}>
-          <option value="">All files</option>
-          <option value="version">Shared creative</option>
-          <option value="brand">Brand guidelines</option>
-          <option value="reference">References</option>
-          <option value="brief">Brief attachments</option>
-        </select>
+      <div role="group" aria-label="Folders" style={{display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(min(100%, 170px),1fr))", gap:10, marginBottom:20}}>
+        {Object.entries(folders).map(([key, name]) => {
+          const selected = key === filter;
+          const Icon = selected ? FolderOpen : Folder;
+          return <button key={key} type="button" className={selected ? "btn primary" : "btn"}
+            style={{justifyContent:"flex-start", padding:16, height:"auto", whiteSpace:"normal", textAlign:"left"}}
+            aria-pressed={selected} onClick={() => openFolder(selected ? "" : key)}>
+            <Icon size={21} aria-hidden style={{flexShrink:0}} />
+            <span style={{flex:1}}>{name}</span>
+            {q.data && <span>{q.data.items.filter(f => f.purpose === key).length}</span>}
+          </button>;
+        })}
+      </div>
+      <div className="row" style={{marginBottom:12}} aria-live="polite">
+        {filter ? <><button className="btn sm" onClick={() => openFolder("")}>All files</button>
+          <span aria-hidden>/</span><strong>{folders[filter as keyof typeof folders]}</strong></> : <strong>All files</strong>}
       </div>
       {q.isLoading && <Loading />}
       {q.isError && <ErrorState error={q.error} onRetry={() => q.refetch()} />}
@@ -70,7 +89,7 @@ export default function FilesPage() {
             <tbody>
               {rows.map((f) => (
                 <tr key={f.id}>
-                  <td><strong>{f.filename}</strong><div className="small muted">{f.owner} · {(f.bytes / 1024).toFixed(0)} KB</div></td>
+                  <td><strong style={{overflowWrap:"anywhere"}}>{f.filename}</strong><div className="small muted">{f.owner} · {(f.bytes / 1024).toFixed(0)} KB</div></td>
                   <td><span className="badge">{f.purpose}</span></td>
                   <td><When at={f.created_at} tz={acct.timezone} /></td>
                   <td><a className="btn sm" href={`/api/portal/clients/${acct.accountId}/files/${f.id}/download`}><Download size={14} aria-hidden /> Download</a></td>

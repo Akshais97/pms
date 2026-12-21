@@ -189,8 +189,8 @@ export async function fireReminders(accountId?: string) {
 /* ================================================================ campaign calendar */
 
 export async function campaignCalendar(ctx: AccessCtx, from: Date, to: Date) {
-  const rows = await q<{ id: string; title: string; category: string; channel: string; publish_at: Date | null; project: string; project_id: string; status: string | null; seq: number | null; released: boolean }>(
-    `select d.id, d.title, d.category, d.channel, d.publish_at, p.name project, p.id project_id, v.status, v.seq, d.released_version_id is not null released
+  const rows = await q<{ id: string; title: string; category: string; channel: string; campaign_name: string | null; creative_note: string | null; publish_at: Date | null; project: string; project_id: string; status: string | null; seq: number | null; released: boolean }>(
+    `select d.id, d.title, d.category, d.channel, d.campaign_name, d.creative_note, d.publish_at, p.name project, p.id project_id, v.status, v.seq, d.released_version_id is not null released
        from portal.deliverables d join portal.projects p on p.id = d.project_id
        left join lateral (select status, seq from portal.versions v where v.deliverable_id = d.id and ($3::boolean or v.published_at is not null) order by seq desc limit 1) v on true
       where ${VISIBLE_PROJECT_SQL} and ($3::boolean or v.seq is not null or d.publish_at is not null)
@@ -203,7 +203,7 @@ export async function campaignCalendar(ctx: AccessCtx, from: Date, to: Date) {
   return {
     asOf: now().toISOString(),
     canSchedule: ctx.isAgency,
-    scheduled: rows.filter((r) => r.publish_at).map((r) => ({ id: r.id, title: r.title, category: r.category, channel: r.channel, at: r.publish_at!.toISOString(), localDate: localDate(r.publish_at!, ctx.timezone), project: r.project, state: state(r), version: r.seq, link: `${base(ctx)}/approvals/${r.id}` })),
+    scheduled: rows.filter((r) => r.publish_at).map((r) => ({ id: r.id, title: r.title, category: r.category, campaign: r.campaign_name, note: r.creative_note, channel: r.channel, at: r.publish_at!.toISOString(), localDate: localDate(r.publish_at!, ctx.timezone), project: r.project, state: state(r), version: r.seq, link: `${base(ctx)}/approvals/${r.id}` })),
     unscheduled: rows.filter((r) => !r.publish_at).map((r) => ({ id: r.id, title: r.title, category: r.category, project: r.project, state: state(r), link: `${base(ctx)}/approvals/${r.id}` })),
   };
 }

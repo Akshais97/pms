@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { expect, type Browser, type Page } from "@playwright/test";
+import { expect, type Browser, type Cookie, type Page } from "@playwright/test";
 
 const ROOT = path.resolve(__dirname, "..", "..");
 export function testPassword() {
@@ -12,18 +12,34 @@ export function testPassword() {
 }
 export const email = (who: string) => `portal-test+${who}@${process.env.PORTAL_TEST_EMAIL_DOMAIN ?? "example.com"}`;
 
+/** The menu is server-rendered, so it is visible before React attaches its handlers. Input in that gap is lost. */
+export const interactive = (page: Page) =>
+  page.waitForFunction(() => {
+    const trigger = document.querySelector(".kit-nav button.trigger");
+    return !!trigger && Object.keys(trigger).some((k) => k.startsWith("__reactProps"));
+  });
+
+// The portal allows 8 log-ins a minute per email. Later tests reuse a user's log-in unless they ask for a fresh one.
+const logins = new Map<string, Cookie[]>();
+
 /** Separate browser context = separate session (cookies, storage). Returns the page and the client-account id it landed on. */
-export async function signIn(browser: Browser, who: string, opts: { account?: string; viewport?: { width: number; height: number } } = {}) {
+export async function signIn(browser: Browser, who: string, opts: { account?: string; viewport?: { width: number; height: number }; fresh?: boolean } = {}) {
   const ctx = await browser.newContext(opts.viewport ? { viewport: opts.viewport } : {});
   // Cookie choice already made (the banner itself is covered in views.spec).
   const base = process.env.PORTAL_E2E_BASE_URL ?? "http://localhost:3001";
   await ctx.addCookies([{ name: "pp_consent", value: "necessary", url: base }]);
   const page = await ctx.newPage();
-  await page.goto("/?login=1");
-  const dialog = page.getByRole("dialog", { name: "Log in" });
-  await dialog.getByLabel("Email").fill(email(who));
-  await dialog.getByLabel("Password").fill(testPassword());
-  await dialog.getByRole("button", { name: "Log in", exact: true }).click();
+  const login = opts.fresh ? undefined : logins.get(who);
+  if (login) {
+    await ctx.addCookies(login);
+    await page.goto("/select");
+  } else {
+    await page.goto("/?login=1");
+    const dialog = page.getByRole("dialog", { name: "Log in" });
+    await dialog.getByLabel("Email").fill(email(who));
+    await dialog.getByLabel("Password").fill(testPassword());
+    await dialog.getByRole("button", { name: "Log in", exact: true }).click();
+  }
   const chooser = page.getByRole("heading", { name: "Choose an account" });
   await expect(async () => {
     expect(/\/w\/[0-9a-f-]{36}/.test(page.url()) || (await chooser.isVisible())).toBe(true);
@@ -32,6 +48,8 @@ export async function signIn(browser: Browser, who: string, opts: { account?: st
     await page.getByRole("link", { name: new RegExp(opts.account ?? "Test Client A") }).first().click();
     await page.waitForURL(/\/w\/[0-9a-f-]{36}/);
   }
+  await interactive(page);
+  if (!login) logins.set(who, (await ctx.cookies()).filter((c) => ["pp_at", "pp_rt", "pp_session_rt"].includes(c.name)));
   const accountId = /\/w\/([0-9a-f-]{36})/.exec(page.url())![1];
   return { page, accountId };
 }

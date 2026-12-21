@@ -7,9 +7,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errMsg, newRequestId, uploadFile } from "@/lib/client/api";
 import { useAccount, useInbox } from "@/components/Shell";
 import { Empty, ErrorState, Loading, PageHead, Success, VERSION_LABEL, When } from "@/components/ui";
+import { VersionQuality, type QualityVersion } from "@/components/quality/VersionQuality";
 import { BRIEF_STATUS_LABEL, FIELD_LABELS, MONTHLY_REQUIRED } from "@/lib/shared/brief";
 
-const CHECKS = [["spelling", "Spelling"], ["logo", "Logo"], ["palette", "Palette"], ["offer", "Offer terms"], ["dimensions", "Dimensions"], ["product", "Product vs reference"]] as const;
 
 export default function AgencyDesk() {
   const acct = useAccount();
@@ -151,7 +151,7 @@ function Deliverables() {
   });
   const rows = q.data ? [...q.data.pending, ...q.data.history] : [];
   return (
-    <section className="card stack" aria-labelledby="dl">
+    <section className="card stack" id="quality" aria-labelledby="dl">
       <h2 id="dl">Deliverables & versions</h2>
       <form className="row" onSubmit={(e) => { e.preventDefault(); setErr(null); create.mutate(); }} style={{ alignItems: "end" }}>
         <label className="field"><span className="label">Project</span><select className="input" required value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}><option value="">Choose</option>{projects.data?.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
@@ -174,7 +174,7 @@ function Deliverables() {
           </tbody>
         </table>
       </div>
-      {sel && <ManageDeliverable id={sel} />}
+      {sel && <ManageDeliverable key={sel} id={sel} />}
     </section>
   );
 }
@@ -183,13 +183,12 @@ function ManageDeliverable({ id }: { id: string }) {
   const acct = useAccount();
   const qc = useQueryClient();
   const key = ["deliverable", acct.accountId, id];
-  const q = useQuery({ queryKey: key, queryFn: () => api<{ title: string; versions: { id: string; seq: number; status: string; change_note: string; slides: unknown[] }[] }>(`/api/portal/clients/${acct.accountId}/deliverables/${id}`) });
+  const q = useQuery({ queryKey: key, queryFn: () => api<{ title: string; versions: QualityVersion[] }>(`/api/portal/clients/${acct.accountId}/deliverables/${id}`) });
   const members = useQuery({ queryKey: ["members", acct.accountId], queryFn: () => api<{ items: { id: string; name: string; canApproveCreative: boolean; side: string }[] }>(`/api/portal/clients/${acct.accountId}/members`) });
   const [files, setFiles] = useState<File[]>([]);
+  const upload = useRef<{ files: File[]; ids: string[]; intent: string } | null>(null);
   const [note, setNote] = useState("");
   const [caption, setCaption] = useState("");
-  const [checks, setChecks] = useState<Record<string, string>>({});
-  const [exception, setException] = useState("");
   const [reviewer, setReviewer] = useState("");
   const [due, setDue] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -210,43 +209,44 @@ function ManageDeliverable({ id }: { id: string }) {
       setBusy(false);
     }
   };
+  async function prepareVersion() {
+    const pending = upload.current?.files === files ? upload.current : { files, ids: [], intent: "" };
+    upload.current = pending;
+    for (let i = pending.ids.length; i < files.length; i++) {
+      pending.ids.push(await uploadFile(acct.accountId, files[i], "version"));
+    }
+    const payload = { fileIds: pending.ids, caption, changeNote: note };
+    const signature = JSON.stringify(payload);
+    if (pending.intent !== signature) {
+      pending.intent = signature;
+      rid.current = newRequestId();
+    }
+    await api(`/api/portal/clients/${acct.accountId}/deliverables/${id}/versions`, { method: "POST", json: { requestId: rid.current, ...payload } });
+    upload.current = null;
+    setFiles([]);
+    setNote("");
+    setCaption("");
+  }
   if (q.isLoading) return <Loading />;
   if (!q.data) return <ErrorState error={q.error} />;
   const latest = q.data.versions.at(-1);
+  const replaceDraft = latest && ["draft", "qa_passed"].includes(latest.status);
+  const prepareForm = <form key={latest?.id ?? id} className="stack" onSubmit={event => {
+    event.preventDefault();
+    if (!busy && files.length) void act(prepareVersion, "Version prepared. Record QA next.");
+  }}>
+    <strong>Prepare V{(latest?.seq ?? 0) + 1}</strong>
+    <label className="field"><span className="label">Files in slide order</span><input type="file" multiple disabled={busy} accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" onChange={e => setFiles(Array.from(e.target.files ?? []))} required /></label>
+    <label className="field"><span className="label">Caption</span><input className="input" disabled={busy} value={caption} onChange={e => setCaption(e.target.value)} /></label>
+    <label className="field"><span className="label">Change note</span><textarea className="input" disabled={busy} value={note} onChange={e => setNote(e.target.value)} /></label>
+    <div><button className="btn primary" disabled={busy || !files.length}>{busy ? "Uploading…" : "Prepare version"}</button></div>
+  </form>;
   return (
     <div className="card flat stack">
       <h3>{q.data.title}</h3>
       {msg && (msg.ok ? <Success>{msg.text}</Success> : <div className="alert error" role="alert">{msg.text}</div>)}
-      {(!latest || ["in_review", "changes_requested", "approved", "superseded"].includes(latest.status)) && (
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => {
-          const ids: string[] = [];
-          for (const f of files) ids.push(await uploadFile(acct.accountId, f, "version"));
-          await api(`/api/portal/clients/${acct.accountId}/deliverables/${id}/versions`, { method: "POST", json: { requestId: rid.current, fileIds: ids, caption, changeNote: note } });
-          setFiles([]); setNote("");
-        }, "Version prepared. Record QA next."); }}>
-          <strong>Prepare V{(latest?.seq ?? 0) + 1}</strong>
-          <label className="field"><span className="label">Files in slide order</span><input type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} required /></label>
-          <label className="field"><span className="label">Caption</span><input className="input" value={caption} onChange={(e) => setCaption(e.target.value)} /></label>
-          <label className="field"><span className="label">Change note</span><textarea className="input" value={note} onChange={(e) => setNote(e.target.value)} /></label>
-          <div><button className="btn primary" disabled={busy || !files.length}>{busy ? "Uploading…" : "Prepare version"}</button></div>
-        </form>
-      )}
-      {latest?.status === "draft" && (
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); act(() => api(`/api/portal/clients/${acct.accountId}/versions/${latest.id}/qa`, { method: "POST", json: { requestId: rid.current, checks, exceptionReason: exception || undefined } }), "QA signed off."); }}>
-          <strong>QA sign-off for V{latest.seq}</strong>
-          <div className="grid cols-3">
-            {CHECKS.map(([k, l]) => (
-              <label key={k} className="field"><span className="label">{l}</span>
-                <select className="input" required value={checks[k] ?? ""} onChange={(e) => setChecks({ ...checks, [k]: e.target.value })}>
-                  <option value="">Choose</option><option value="pass">Pass</option><option value="fail">Fail</option><option value="needs_review">Needs review</option>
-                </select>
-              </label>
-            ))}
-          </div>
-          {Object.values(checks).some((v) => v && v !== "pass") && <label className="field"><span className="label">Exception reason (required for any non-pass)</span><textarea className="input" value={exception} onChange={(e) => setException(e.target.value)} /></label>}
-          <div><button className="btn primary" disabled={busy || !acct.isPM}>Sign off QA</button>{!acct.isPM && <span className="small muted"> Only the PM can sign off.</span>}</div>
-        </form>
-      )}
+      {replaceDraft ? <details><summary>Prepare a replacement version</summary>{prepareForm}</details> : prepareForm}
+      {latest && ["draft", "qa_passed"].includes(latest.status) && <VersionQuality key={latest.id} title={q.data.title} version={latest} onSigned={() => { setMsg({ ok: true, text: "QA signed off." }); refresh(); }} />}
       {latest?.status === "qa_passed" && (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); act(() => api(`/api/portal/clients/${acct.accountId}/versions/${latest.id}/publish`, { method: "POST", json: { requestId: rid.current, reviewerUserId: reviewer, reviewDueAt: new Date(due).toISOString() } }), "Published. The approver has been notified."); }}>
           <strong>Publish V{latest.seq} to the client</strong>

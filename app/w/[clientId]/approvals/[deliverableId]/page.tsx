@@ -1,9 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, Columns2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import { entryLabel, VersionViewer, type ViewerEntry } from "@/components/VersionViewer";
 import { api, ApiClientError, errMsg, newRequestId } from "@/lib/client/api";
 import { useAccount } from "@/components/Shell";
 import { ErrorState, Loading, PageHead, Success, VERSION_LABEL, When } from "@/components/ui";
@@ -11,27 +12,53 @@ import { ThreadView } from "@/components/ThreadView";
 
 import { PinViewer } from "@/components/PinViewer";
 import type { Version, Slide, Pin } from "@/components/ReviewTypes";
-type Deliverable = { id: string; title: string; category: string; project_name: string; revision: number; rounds: number; active_version_id: string | null; released_version_id: string | null; canDecide: boolean; versions: Version[] };
+type Deliverable = { id: string; title: string; category: string; project_name: string; revision: number; rounds: number; active_version_id: string | null; released_version_id: string | null; canDecide: boolean; versions: Version[]; demoViewer?: boolean };
 
 export default function ReviewPage() {
   const acct = useAccount();
   const { deliverableId } = useParams<{ deliverableId: string }>();
   const sp = useSearchParams();
-  const router = useRouter();
   const qc = useQueryClient();
   const key = ["deliverable", acct.accountId, deliverableId];
   const q = useQuery({ queryKey: key, queryFn: () => api<Deliverable>(`/api/portal/clients/${acct.accountId}/deliverables/${deliverableId}`), refetchInterval: 15_000 });
   const d = q.data;
-  const versionId = sp.get("version") ?? d?.active_version_id ?? d?.versions.at(-1)?.id;
+  const requested = sp.get("version");
+  const versionId = d?.demoViewer && (requested === "demo-3" || requested === "demo-2") ? "preview-2" : requested ?? d?.active_version_id ?? d?.versions.at(-1)?.id;
   const v = d?.versions.find((x) => x.id === versionId) ?? d?.versions.at(-1);
-  const [slidePick, setSlideNo] = useState<number | null>(null);
+  const entries: ViewerEntry[] = d?.demoViewer && v ? [
+    { ...v, exampleTitle: "First version" },
+    { id: "preview-2", draft: "V2", slides: v.slides, pins: [], change_note: "Approved Version" },
+  ] : d?.versions ?? [];
+  const demoFile = d?.demoViewer ? v?.slides[0]?.file_id : undefined;
+  const imagePath = (id: string) => `/api/portal/clients/${acct.accountId}/files/${id}/download?inline=1`;
+  const path = demoFile ? imagePath(demoFile) : "";
+  // Keep one guarded read in memory only while this review is open.
+  const [preview, setPreview] = useState<{ path: string; src: string }>();
+  useEffect(() => {
+    if (!path) return;
+    const controller = new AbortController();
+    let src = "";
+    fetch(path, { signal: controller.signal, priority: "high" }).then(async response => {
+      if (!response.ok) throw new Error("Preview unavailable");
+      const blob = await response.blob();
+      if (controller.signal.aborted) return;
+      src = URL.createObjectURL(blob);
+      setPreview({ path, src });
+    }).catch(() => {
+      if (!controller.signal.aborted) setPreview({ path, src: path });
+    });
+    return () => { controller.abort(); if (src) URL.revokeObjectURL(src); };
+  }, [path]);
+  const active = entries.find(entry => entry.id === versionId) ?? v;
+  const [slidePick, setSlideNo] = useState<{version: string; slide: number} | null>(null);
   const [compareWith, setCompareWith] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<string | null>(null);
+
   const selectedPin = sp.get("pin");
-  const fileUrl = (id: string) => `/api/portal/clients/${acct.accountId}/files/${id}/download?inline=1`;
+  const fileUrl = (id: string) => id === demoFile && preview?.path === path ? preview.src : imagePath(id);
   const setVersion = (id:string) => {
+    if (id === active?.id) return;
     setCompareWith(null);
-    router.push(`/w/${acct.accountId}/approvals/${deliverableId}?version=${id}`,{scroll:false});
+    window.history.pushState(null, "", `/w/${acct.accountId}/approvals/${deliverableId}?version=${id}`);
   };
   const setSelectedPin = (id:string|null) => {
     const url=new URL(location.href);
@@ -39,80 +66,56 @@ export default function ReviewPage() {
     if(v) url.searchParams.set("version",v.id);
     window.history.replaceState(null,"",url);
   };
-  const chooseSlide = (n:number) => { setSlideNo(n);setSelectedPin(null); };
-  const slideNo = v?.pins.find(p=>p.id===selectedPin)?.slide_no ?? slidePick ?? 1;
+  const chooseSlide = (n:number) => { if (v) setSlideNo({version: v.id, slide: n});setSelectedPin(null); };
+  const slideNo = v?.pins.find(p=>p.id===selectedPin)?.slide_no ?? (slidePick?.version === v?.id ? slidePick?.slide : null) ?? 1;
 
   if (q.isLoading) return <Loading lines={8} />;
-  if (q.isError || !d || !v) return <ErrorState error={q.error ?? new ApiClientError(404, "not_found", "")} onRetry={() => q.refetch()} homeHref={`/w/${acct.accountId}/overview`} />;
+  if (q.isError || !d || !v || !active) return <ErrorState error={q.error ?? new ApiClientError(404, "not_found", "")} onRetry={() => q.refetch()} homeHref={`/w/${acct.accountId}/overview`} />;
 
   const slide = v.slides.find((s) => s.slide_no === slideNo) ?? v.slides[0];
-  const other = compareWith ? d.versions.find((x) => x.id === compareWith) : null;
+  const other = entries.find(x => x.id === compareWith && x.id !== active.id);
+  const demo = "draft" in active;
+  const comment = (entry: ViewerEntry) => {
+    if (!d.demoViewer) return null;
+    const text = entry.id === v.id ? "Could we give the headline a little more space above the product?"
+      : entry.id === "preview-2" ? "The spacing looks good on mobile. Happy with this version." : null;
+    return text && <p className="small"><strong>Sample comment</strong> · {text}</p>;
+  };
   const canDecideThis = d.canDecide && v.assignedToMe && v.status === "in_review" && d.active_version_id === v.id;
 
   return (
     <>
+      <Link className="btn ghost sm" href={`/w/${acct.accountId}/approvals${v.status === "in_review" ? "" : "?tab=history"}`}><ArrowLeft size={16} aria-hidden /> Approval Studio</Link>
       <PageHead eyebrow={`${d.project_name} · ${d.category}`} title={d.title}>
+        {demo ? <span className="badge">{active.draft} · Preview only</span> : <>
         <span className="badge">V{v.seq}</span>
         <span className={`badge ${v.status === "approved" ? "green" : v.status === "in_review" ? "pink" : v.status === "changes_requested" ? "warn" : ""}`}>{VERSION_LABEL[v.status]}</span>
         <span className="badge">{d.rounds} revision round{d.rounds === 1 ? "" : "s"}</span>
+        </>}
       </PageHead>
 
-      <div className="stack">
-          {other && other.id!==v.id ? (
+      <VersionViewer versions={entries} active={active} timezone={acct.timezone} onOpen={setVersion} onCompare={setCompareWith}>
+          {path && preview?.path !== path ? <Loading /> : other ? (
             <div className="grid cols-2">
-              {[v, other].sort((a, b) => a.seq - b.seq).map((x) => (
+              {entries.filter(x => x === active || x === other).map((x) => (
                 <div key={x.id} className="card">
-                  <div className="spread"><strong>V{x.seq}</strong><span className="small muted"><When at={x.published_at ?? x.created_at} tz={acct.timezone} /></span></div>
+                  <div className="spread"><strong>{entryLabel(x)}</strong><span className="small muted">{"draft" in x ? "Preview" : <When at={x.published_at ?? x.created_at} tz={acct.timezone} />}</span></div>
                   <Viewer slide={x.slides.find((s) => s.slide_no === slideNo) ?? x.slides[0]} pins={x.pins} url={fileUrl} interactive={false} />
-                  <p className="small muted">{x.change_note || "No change note."}</p>
+                  <p className="small muted">{"draft" in x ? x.change_note : x.exampleTitle || x.change_note || "No change note."}</p>{comment(x)}
                 </div>
               ))}
-              <div className="row" style={{ gridColumn: "1/-1" }}>{v.slides.map(s=><button key={s.slide_no} className="btn sm" aria-pressed={slide.slide_no===s.slide_no} onClick={()=>chooseSlide(s.slide_no)}>Slide {s.slide_no}</button>)}<button className="btn sm" onClick={() => setCompareWith(null)}>Close comparison</button></div>
+              <div className="row" style={{ gridColumn: "1/-1" }}>{!demo && v.slides.length > 1 && v.slides.map(s=><button key={s.slide_no} className="btn sm" aria-pressed={slide.slide_no===s.slide_no} onClick={()=>chooseSlide(s.slide_no)}>Slide {s.slide_no}</button>)}<button className="btn sm" onClick={() => setCompareWith(null)}>Close comparison</button></div>
             </div>
+          ) : demo ? (
+            <Viewer slide={active.slides[0]} pins={[]} url={fileUrl} interactive={false} />
           ) : (
             <PinViewer key={v.id} version={v} choose={chooseSlide} slide={slide} url={fileUrl} selectedPin={selectedPin} onSelectPin={setSelectedPin} onPinned={() => qc.invalidateQueries({ queryKey: key })} />
           )}
-        <div className="review-grid">
-          <section className="card" aria-labelledby="hist">
-            <h2 id="hist">Version history</h2>
-            <ul className="list">
-              {[...d.versions].reverse().map((x) => (
-                <li key={x.id}>
-                  <div className="spread">
-                    <button className="btn ghost sm" aria-expanded={expanded === x.id} onClick={() => setExpanded(expanded === x.id ? null : x.id)}>
-                      {expanded === x.id ? <ChevronUp size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
-                      <strong>V{x.seq}</strong> <span className="muted">· {VERSION_LABEL[x.status]} · <When at={x.published_at ?? x.created_at} tz={acct.timezone} /></span>
-                    </button>
-                    <div className="row">
-                      {x.id !== v.id && <button className="btn sm" onClick={() => setVersion(x.id)}>Open</button>}
-                      {x.id !== v.id && <button className="btn sm" onClick={() => setCompareWith(x.id)}><Columns2 size={14} aria-hidden /> Compare with V{v.seq}</button>}
-                    </div>
-                  </div>
-                  {expanded === x.id && (
-                    <div className="grid cols-2" style={{ marginTop: 10 }}>
-                      <div className="creative" style={{ borderRadius: 8, overflow: "hidden", border: "1px solid var(--line)" }}>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={fileUrl(x.slides[0].file_id)} alt={`V${x.seq} preview`} style={{ width: "100%", display: "block" }} />
-                      </div>
-                      <div className="small stack">
-                        <div><strong>Change note:</strong> {x.change_note || "—"}</div>
-                        <div><strong>Prepared by:</strong> {x.submitted_by}</div>
-                        {x.decision ? (
-                          <div className="card flat">
-                            <strong>{x.decision.outcome === "approved" ? "Approved" : "Changes requested"}</strong> by {x.decision.decided_by} · <When at={x.decision.decided_at} tz={acct.timezone} />
-                            {x.decision.note && <p style={{ margin: "6px 0 0" }}>{x.decision.note}</p>}
-                          </div>
-                        ) : <span className="muted">No decision.</span>}
-                        <div>{x.pins.length} pinned comment{x.pins.length === 1 ? "" : "s"}</div>
-                      </div>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
-
-        <aside className="stack review-side" aria-label="Feedback and decision">
+        {!other && comment(active)}
+        {demo ? <div className="spread">
+          <span className="small muted">This preview uses the V1 image. Approval status is unchanged.</span>
+          <button type="button" className="btn sm" onClick={() => setVersion(v.id)}>Return to V{v.seq}</button>
+        </div> : <div className="studio-decision">
           <DecisionPanel key={v.id} d={d} v={v} canDecide={canDecideThis} queryKey={key} onOpenVersion={setVersion} />
           {v.thread_id && (
             <section className="card" aria-labelledby="gen-h">
@@ -120,14 +123,8 @@ export default function ReviewPage() {
               <ThreadView threadId={v.thread_id} compact />
             </section>
           )}
-        </aside>
-        </div>
-      </div>
-      <style>{`
-        .review-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr);gap:16px;align-items:start}
-        .review-side{position:sticky;top:100px;max-height:calc(100svh - 120px);overflow:auto}
-        @media (max-width:980px){.review-grid{grid-template-columns:1fr}.review-side{position:static;max-height:none}}
-      `}</style>
+        </div>}
+      </VersionViewer>
     </>
   );
 }
@@ -135,10 +132,10 @@ export default function ReviewPage() {
 function Viewer({ slide, pins, url, interactive }: { slide: Slide; pins: Pin[]; url: (id: string) => string; interactive: boolean }) {
   if (!slide) return null;
   return (
-    <div className="creative" style={{ position: "relative", borderRadius: 8, overflow: "hidden" }}>
+    <div className="studio-compare-media">
       {slide.mime.startsWith("image/") ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={url(slide.file_id)} alt={`Slide ${slide.slide_no}`} style={{ width: "100%", display: "block" }} />
+        <img src={url(slide.file_id)} alt={`Slide ${slide.slide_no}`} />
       ) : (
         <div style={{ padding: 24 }}><a href={url(slide.file_id)} target="_blank" rel="noreferrer">Open {slide.filename}</a></div>
       )}
@@ -183,7 +180,13 @@ function DecisionPanel({ d, v, canDecide, queryKey, onOpenVersion }: { d: Delive
     },
   });
 
-  if (receipt || v.decision) {
+  // Someone else can decide while this form is open. Keep the typed note and say what happened, instead of
+  // replacing the form with their decision.
+  const writing = mode === "changes" && !!note.trim();
+  const held = !receipt && mode !== null && (!!v.decision || !canDecide) && (!!error || writing);
+  const release = <button type="button" className="btn" onClick={() => { setError(null); setMode(null); }}>{v.decision ? "Show the decision" : "Close"}</button>;
+
+  if (receipt || (v.decision && !held)) {
     const r = receipt ?? { outcome: v.decision!.outcome, seq: v.seq, decidedAt: v.decision!.decided_at, decidedBy: v.decision!.decided_by };
     return (
       <Success>
@@ -194,7 +197,7 @@ function DecisionPanel({ d, v, canDecide, queryKey, onOpenVersion }: { d: Delive
       </Success>
     );
   }
-  if (!canDecide) {
+  if (!canDecide && !held) {
     return (
       <div className="card small">
         {v.status === "in_review" ? (
@@ -211,16 +214,17 @@ function DecisionPanel({ d, v, canDecide, queryKey, onOpenVersion }: { d: Delive
     <section className="card stack" aria-labelledby="dec-h">
       <h2 id="dec-h" style={{ margin: 0 }}>Your decision on V{v.seq}</h2>
       {v.review_due_at && <div className="small muted">Due <When at={v.review_due_at} tz={acct.timezone} /></div>}
-      {error && (
+      {(error || held) && (
         <div className="alert error" role="alert">
           <div className="stack" style={{ gap: 6 }}>
-            <span>{error.msg}</span>
-            {error.activeVersionId && <div><button className="btn sm" onClick={() => onOpenVersion(error.activeVersionId!)}>Open the latest version</button></div>}
+            <span>{error?.msg ?? `V${v.seq} is no longer open for your decision.`}</span>
+            {held && writing && <span>Your note wasn&apos;t sent. Copy it if you want to post it as a comment.</span>}
+            {error?.activeVersionId && <div><button className="btn sm" onClick={() => onOpenVersion(error!.activeVersionId!)}>Open the latest version</button></div>}
           </div>
         </div>
       )}
       {mode === "changes" ? (
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); decide.mutate("changes_requested"); }}>
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!held) decide.mutate("changes_requested"); }}>
           <label className="field"><span className="label">What needs to change? (one consolidated note)</span>
             <textarea className="input" required value={note} onChange={(e) => setNote(e.target.value)} autoFocus />
           </label>
@@ -232,19 +236,19 @@ function DecisionPanel({ d, v, canDecide, queryKey, onOpenVersion }: { d: Delive
               ))}
             </fieldset>
           )}
-          <p className="small muted">This counts as one revision round.</p>
-          <div className="row">
+          {!held && <p className="small muted">This counts as one revision round.</p>}
+          {held ? <div className="row">{release}</div> : <div className="row">
             <button className="btn primary" disabled={decide.isPending || !note.trim()}>{decide.isPending ? "Sending…" : "Send change request"}</button>
             <button type="button" className="btn ghost" onClick={() => setMode(null)}>Back</button>
-          </div>
+          </div>}
         </form>
       ) : mode === "approve" ? (
         <div className="stack">
           <p style={{ margin: 0 }}>You&apos;re approving exactly <strong>V{v.seq}</strong> ({v.slides.length} file{v.slides.length > 1 ? "s" : ""}) as shown.</p>
-          <div className="row">
+          {held ? <div className="row">{release}</div> : <div className="row">
             <button className="btn primary" disabled={decide.isPending} onClick={() => decide.mutate("approved")}>{decide.isPending ? "Approving…" : `Confirm approval of V${v.seq}`}</button>
             <button className="btn ghost" onClick={() => setMode(null)}>Back</button>
-          </div>
+          </div>}
         </div>
       ) : (
         <div className="row">

@@ -4,10 +4,11 @@
 // table is replaced by the portal's read-only assistant API, which answers from tested services only.
 // Styles: components/kit/assistant.css, copied by scripts/sync-kit.mjs.
 import Link from "next/link";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUp } from "lucide-react";
 import { api, errMsg } from "@/lib/client/api";
+import { parseAnswer, plainAnswer, type Part } from "@/lib/shared/answer-format";
 import "@fontsource-variable/montserrat";
 import "./assistant.css";
 
@@ -38,9 +39,13 @@ function Reply({ answer, base, onNavigate }: { answer: Answer; base: string; onN
   const reset = useRef<number>(undefined);
   useEffect(() => () => clearTimeout(reset.current), []);
   const safe = (href: string) => (href.startsWith(base + "/") ? href : base + "/overview");
+  // Lists, **bold** and [title](link) in the reply become elements; a link outside this workspace stays plain text.
+  const blocks = parseAnswer(answer.text, (href) => href.startsWith(base + "/"));
+  const linked = new Set(blocks.flatMap((b) => b.items.flat().flatMap((p) => (p.href ? [p.href] : []))));
+  const more = answer.links.filter((l) => !linked.has(l.href));
   async function copyText() {
     try {
-      await navigator.clipboard.writeText(answer.text.replaceAll("**", ""));
+      await navigator.clipboard.writeText(plainAnswer(blocks));
       setCopy("Copied");
     } catch {
       setCopy("Copy unavailable · Select text instead");
@@ -49,30 +54,40 @@ function Reply({ answer, base, onNavigate }: { answer: Answer; base: string; onN
     reset.current = window.setTimeout(() => setCopy("Copy"), 2200);
   }
   let word = 0;
-  const paragraphs = answer.text.split(/\n{2,}|\n(?=[-•\d])/).filter((p) => p.trim());
+  const next = (count = 1) => {
+    const style = { animationDelay: Math.min(word, 260) * 23 + "ms" };
+    word += count;
+    return style;
+  };
+  const ink = (text: string) => text.split(/(\s+)/).map((token, k) => (token.trim() ? <span className="ink" key={k} style={next()}>{token}</span> : token));
+  // A link resolves as one piece so its underline stays continuous; it still advances the word-by-word timing.
+  const line = (parts: Part[]) =>
+    parts.map((p, j) =>
+      p.href ? (
+        <Link key={j} className="ink" href={p.href} onClick={onNavigate} style={next(p.text.split(/\s+/).filter(Boolean).length)}>{p.strong ? <strong>{p.text}</strong> : p.text}</Link>
+      ) : p.strong ? <strong key={j}>{ink(p.text)}</strong> : <Fragment key={j}>{ink(p.text)}</Fragment>,
+    );
   return (
     <div className="reply">
-      {paragraphs.map((paragraph, i) => (
-        <p key={i}>
-          {paragraph.split("**").map((part, j) => {
-            const Tag = j % 2 ? "strong" : "span";
-            return (
-              <Tag key={j}>
-                {part.split(/(\s+)/).map((token, k) => (token.trim() ? <span className="ink" key={k} style={{ animationDelay: Math.min(word++, 260) * 23 + "ms" }}>{token}</span> : token))}
-              </Tag>
-            );
-          })}
-        </p>
-      ))}
+      {blocks.map((b, i) => {
+        const gap = i > 0 && (b.list || blocks[i - 1].list) ? { marginTop: 14 } : undefined;
+        if (!b.list) return <p key={i} style={gap}>{line(b.items[0])}</p>;
+        const List = b.list;
+        return (
+          <List key={i} style={{ ...gap, paddingLeft: 20, listStyle: List === "ul" ? "disc" : "decimal" }}>
+            {b.items.map((item, j) => <li key={j} style={j ? { marginTop: 8 } : undefined}>{line(item)}</li>)}
+          </List>
+        );
+      })}
       {answer.fallback?.actions?.length ? (
         <ul style={{ margin: "12px 0 0", paddingLeft: 18 }}>
-          {answer.fallback.actions.map((a) => <li key={a.link} className="ink" style={{ animationDelay: Math.min(word++, 260) * 23 + "ms" }}><Link href={safe(a.link)} onClick={onNavigate}>{a.title}</Link></li>)}
+          {answer.fallback.actions.map((a) => <li key={a.link} className="ink" style={next()}><Link href={safe(a.link)} onClick={onNavigate}>{a.title}</Link></li>)}
         </ul>
       ) : null}
-      {answer.links.length > 0 && (
-        <p>
-          {answer.links.map((l, i) => (
-            <span key={l.href}>{i > 0 && " · "}<Link className="ink" href={safe(l.href)} onClick={onNavigate} style={{ animationDelay: Math.min(word++, 260) * 23 + "ms" }}>{l.label}</Link></span>
+      {more.length > 0 && (
+        <p style={answer.fallback?.actions?.length || blocks.at(-1)?.list ? { marginTop: 14 } : undefined}>
+          {more.map((l, i) => (
+            <span key={l.href}>{i > 0 && " · "}<Link className="ink" href={safe(l.href)} onClick={onNavigate} style={next()}>{l.label}</Link></span>
           ))}
         </p>
       )}

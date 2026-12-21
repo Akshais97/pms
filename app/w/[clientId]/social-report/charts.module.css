@@ -1,0 +1,25 @@
+.columns {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px;font-variant-numeric:tabular-nums}
+.chart figcaption {display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.chart a {font-size:13px;font-weight:400;letter-spacing:0}
+.chart small {color:var(--muted)}
+.chart {margin:0;min-width:0;padding:clamp(16px,1.65vw,24px);container-type:inline-size;break-inside:avoid}
+.chart figcaption {font-size:19px;font-weight:500;letter-spacing:-.025em}
+.chart p {margin:6px 0 20px}
+.measure {margin-top:18px;font-size:14px}
+.measure .track {margin-top:8px;height:10px;border-radius:3px;background:var(--surface-2);overflow:hidden;print-color-adjust:exact}
+.track span {display:block;height:100%;background:var(--action)}
+.measure:not(:first-of-type) .track span {background:var(--muted)}
+.outcomes {display:flex;align-items:center;gap:clamp(16px,5cqi,36px)}
+.donut {position:relative;width:clamp(110px,30cqi,138px);flex:none;text-align:center}
+.donut svg {display:block;width:100%;fill:none;stroke:var(--line);stroke-width:10}
+.donut circle:last-child {stroke:var(--action)}
+.donut span {position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;font-size:21px}
+.outcomes dl {margin:0;flex:1;font-size:14px}
+.outcomes dl div {display:flex;justify-content:space-between;gap:12px;padding:12px 0}
+.outcomes dl div + div {border-top:1px solid var(--line)}
+.outcomes dd {margin:0;font-size:18px}
+@container(max-width:320px) {
+  .outcomes {flex-direction:column;gap:4px}
+  .outcomes dl {width:100%}
+}
+.donut small {font-size:13px;color:var(--muted)}

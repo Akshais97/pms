@@ -1,0 +1,20 @@
+/* Copied from Client_Portal_Agent_Kit/workshop/components/drag/hand.css. */
+/* Drag-and-drop glove. The digits are strokes whose `d` is animated, so the fingers curl; browsers that can't
+   animate `d` swap the pose instead. */
+.hand { position: fixed; left: 0; top: 0; z-index: 2000; pointer-events: none; visibility: hidden; }
+.hand:not([data-pose="none"]) { visibility: visible; }
+.hand svg {
+  display: block; margin: -49px 0 0 -41px; opacity: 0; transform: rotate(var(--tilt, 0deg)) scale(.7); transform-origin: 52% 60%;
+  transition: scale .16s cubic-bezier(.23, 1, .32, 1), opacity .12s linear; filter: drop-shadow(0 3px 3px rgb(0 0 0 / 28%));
+}
+.hand:not([data-pose="none"]) svg { opacity: 1; transform: rotate(var(--tilt, 0deg)); }
+.hand[data-pose="closed"] svg { scale: .9; filter: drop-shadow(0 12px 9px rgb(0 0 0 / 30%)); }
+.hand path { fill: none; stroke-linecap: round; stroke-linejoin: round; transition: d .16s cubic-bezier(.23, 1, .32, 1); }
+.hand .hand-edge { stroke: #1a1a1a; }
+.hand .hand-fill { stroke: #fff; }
+.hand .hand-palm { fill: #fff; }
+.hand .hand-cuff { fill: #ff3f8e; stroke: #1a1a1a; stroke-width: 2.6; }
+html[data-hand], html[data-hand] * { cursor: none !important; }
+html[data-hand="closed"] { user-select: none; -webkit-user-select: none; }
+[data-grab] { cursor: grab; }
+[data-grab]:active { cursor: grabbing; }

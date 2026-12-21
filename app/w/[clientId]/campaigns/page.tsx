@@ -8,21 +8,23 @@ import { api, errMsg, newRequestId } from "@/lib/client/api";
 import { useAccount } from "@/components/Shell";
 import { Empty, ErrorState, Loading, PageHead, When } from "@/components/ui";
 
-type Post = { id: string; title: string; category: string; channel: string; at: string; localDate: string; project: string; state: string; version: number | null; link: string };
+type Post = { id: string; title: string; category: string; campaign?: string | null; note?: string | null; channel: string; at: string; localDate: string; project: string; state: string; version: number | null; link: string };
 type Data = { asOf: string; canSchedule: boolean; scheduled: Post[]; unscheduled: Omit<Post, "at" | "localDate" | "channel" | "version">[] };
 
 const STATE: Record<string, [string, string]> = {
   approved: ["Approved", "green"], in_review: ["In review", "warn"], changes: ["Changes requested", "red"], in_production: ["In production", "agency"], planned: ["Planned", ""],
 };
-const CHANNELS = ["Instagram", "Instagram Story", "Instagram Reel", "Facebook", "YouTube", "Website", "Email", "Google Ads", "Meta Ads"];
+const CHANNELS = ["Instagram", "Instagram Story", "Instagram Reel", "Facebook", "Pinterest", "YouTube Shorts", "YouTube", "Website", "Email", "Google Ads", "Meta Ads"];
 
 export default function CampaignsPage() {
   const acct = useAccount();
   const sp = useSearchParams();
   const router = useRouter();
   const qc = useQueryClient();
-  const today = new Date();
-  const month = /^\d{4}-\d{2}$/.test(sp.get("month") ?? "") ? sp.get("month")! : `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+  const requested = sp.get("month");
+  const validMonth = (value?: string | null): value is string => !!value && /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+  const month = validMonth(requested) ? requested : validMonth(acct.campaignMonth) ? acct.campaignMonth
+    : new Intl.DateTimeFormat("sv-SE", { timeZone: acct.timezone }).format(new Date()).slice(0, 7);
   const [y, m] = month.split("-").map(Number);
   const first = new Date(Date.UTC(y, m - 1, 1));
   const from = new Date(Date.UTC(y, m - 1, 1) - 7 * 86400000);
@@ -37,7 +39,14 @@ export default function CampaignsPage() {
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const cells = Array.from({ length: Math.ceil((startDow + days) / 7) * 7 }, (_, i) => i - startDow + 1);
   const byDay = new Map<string, Post[]>();
-  for (const p of q.data?.scheduled ?? []) byDay.set(p.localDate, [...(byDay.get(p.localDate) ?? []), p]);
+  // The API range includes days either side of midnight in the account zone.
+  const scheduled = (q.data?.scheduled ?? []).filter(p => p.localDate.startsWith(month + "-"));
+  const counts = new Map<string, number>();
+  for (const post of scheduled) {
+    const name = post.campaign || post.project;
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  for (const p of scheduled) byDay.set(p.localDate, [...(byDay.get(p.localDate) ?? []), p]);
   const iso = (d: number) => `${month}-${String(d).padStart(2, "0")}`;
   const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState({ at: "", channel: "Instagram" });
@@ -63,26 +72,32 @@ export default function CampaignsPage() {
   return (
     <>
       <PageHead eyebrow="Calendar" title="Campaign Calendar">
+        <Link className="btn sm" href={`/w/${acct.accountId}/gantt`}>Recurring campaign workflow</Link>
         <div className="row">
           <button className="btn sm" onClick={() => shift(-1)} aria-label="Previous month"><ChevronLeft size={16} aria-hidden /></button>
           <strong style={{ minWidth: 130, textAlign: "center" }}>{first.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}</strong>
           <button className="btn sm" onClick={() => shift(1)} aria-label="Next month"><ChevronRight size={16} aria-hidden /></button>
         </div>
       </PageHead>
-      <p className="small muted" style={{ marginTop: -8 }}>When each creative goes live, and where it stands in review. Dates are set by the agency; approvals happen in Approval Studio.</p>
+      <p className="small muted" style={{ marginTop: -8 }}>Proposed publishing times in {acct.timezone}. Planned posts still need creative review.</p>
       {q.isLoading && <Loading lines={6} />}
       {q.isError && <ErrorState error={q.error} onRetry={() => q.refetch()} />}
       {q.data && (
         <div className="grid" style={{ gap: 20 }}>
-          <div className="row small">{Object.entries(STATE).map(([k, [l, c]]) => <span key={k} className={`badge ${c}`}>{l}</span>)}</div>
+          {!!scheduled.length && <div className="row small campaign-totals">
+            <strong>{scheduled.length} creative{scheduled.length === 1 ? "" : "s"}</strong>
+            {[...counts].map(([name, count]) => <span key={name}>{name} · {count}</span>)}
+          </div>}
+          <div className="row small">{Object.entries(STATE).filter(([key]) => scheduled.some(p => p.state === key)).map(([k, [l, c]]) => <span key={k} className={`badge ${c}`}>{l}</span>)}</div>
           <div className="cgrid card" role="grid" aria-label="Publishing schedule">
             {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} className="dow" role="columnheader">{d}</div>)}
             {cells.map((d, i) => (
-              <div key={i} className={`cell ${d < 1 || d > days ? "out" : ""}`} role="gridcell" aria-label={d >= 1 && d <= days ? new Date(Date.UTC(y, m - 1, d)).toDateString() : undefined}>
+              <div key={i} className={`cell ${d < 1 || d > days ? "out" : ""}`} role="gridcell" aria-label={d >= 1 && d <= days ? iso(d) : undefined}>
                 {d >= 1 && d <= days && <>
                   <span className="dn">{d}</span>
                   {(byDay.get(iso(d)) ?? []).map((p) => (
-                    <Link key={p.id} href={p.link} className={`post s-${p.state}`} title={`${p.title} · ${STATE[p.state]?.[0]}`}>
+                    <Link key={p.id} href={p.version ? p.link : "#creative-" + p.id} className={`post s-${p.state}`} title={`${p.title} · ${STATE[p.state]?.[0]}`}>
+                      {p.campaign && <strong className="campaign-name">{p.campaign}</strong>}
                       <span className="t">{new Date(p.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: acct.timezone })}</span> {p.title}
                       {p.channel && <span className="ch">{p.channel}</span>}
                     </Link>
@@ -93,10 +108,18 @@ export default function CampaignsPage() {
           </div>
           <section className="card" aria-labelledby="sched">
             <h2 id="sched">This month</h2>
-            {q.data.scheduled.length === 0 ? <Empty>Nothing scheduled to go live this month.</Empty> : (
-              <ul className="list">{q.data.scheduled.map((p) => (
-                <li key={p.id}>
-                  <div className="spread"><div><Link href={p.link}><strong>{p.title}</strong></Link> <span className={`badge ${STATE[p.state]?.[1]}`}>{STATE[p.state]?.[0]}{p.version ? ` · V${p.version}` : ""}</span><div className="small muted"><When at={p.at} tz={acct.timezone} />{p.channel && ` · ${p.channel}`} · {p.project}</div></div>{editing !== p.id && editor(p.id, p)}</div>
+            {scheduled.length === 0 ? <Empty>Nothing scheduled to go live this month.</Empty> : (
+              <ul className="list">{scheduled.map((p) => (
+                <li key={p.id} id={`creative-${p.id}`} tabIndex={-1} className="campaign-item">
+                  <div className="spread">
+                    <div>
+                      <div className="small muted"><When at={p.at} tz={acct.timezone} />{p.channel && ` · ${p.channel}`} · {p.campaign || p.project}</div>
+                      {p.version ? <Link href={p.link}><strong>{p.title}</strong></Link> : <strong>{p.title}</strong>}{" "}
+                      <span className={`badge ${STATE[p.state]?.[1]}`}>{STATE[p.state]?.[0]}{p.version ? ` · V${p.version}` : ""}</span>
+                    </div>
+                    {editing !== p.id && editor(p.id, p)}
+                  </div>
+                  {p.note && <p className="small campaign-note">{p.note}</p>}
                   {editing === p.id && editor(p.id, p)}
                 </li>
               ))}</ul>
@@ -117,14 +140,20 @@ export default function CampaignsPage() {
         </div>
       )}
       <style>{`
+        .campaign-totals{gap:8px 18px}
+        .campaign-totals span{border-left:2px solid var(--action);padding-left:9px}
+        .campaign-name{display:block;color:var(--action);margin-bottom:4px}
+        .campaign-item{scroll-margin-top:120px;overflow-wrap:anywhere}
+        .campaign-item:target{background:var(--surface-2);outline:2px solid var(--action);outline-offset:3px}
+        .campaign-note{max-width:82ch;margin:5px 0 0;color:var(--muted)}
         .cgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding:0;overflow:hidden}
         .dow{padding:8px;font-size:12px;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--line)}
         .cell{min-height:108px;padding:6px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:4px}
         .cell:nth-child(7n){border-right:0}.cell.out{background:var(--surface-2)}
         .dn{font-size:12px;color:var(--muted)}
-        .post{display:block;font-size:12px;line-height:1.3;padding:4px 6px;border-radius:6px;text-decoration:none;border-left:3px solid var(--line);background:var(--surface-2);overflow:hidden}
+        .cgrid .post{display:block;overflow-wrap:anywhere;font-size:12px;line-height:1.3;padding:4px 6px;border-radius:6px;text-decoration:none;border-left:3px solid var(--line);background:var(--surface-2);overflow:hidden}
         .post .t{font-variant-numeric:tabular-nums;color:var(--muted)}.post .ch{display:block;color:var(--muted);font-size:11px}
-        .s-approved{border-color:var(--green)}.s-in_review{border-color:var(--warn)}.s-changes{border-color:var(--danger)}.s-in_production{border-color:var(--agency)}
+        .cgrid .s-approved{border-color:var(--green)}.cgrid .s-in_review{border-color:var(--warn)}.cgrid .s-changes{border-color:var(--danger)}.cgrid .s-in_production{border-color:var(--agency)}
         @media(max-width:760px){.cgrid{display:none}}
       `}</style>
     </>

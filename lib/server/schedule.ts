@@ -15,7 +15,7 @@ export type SchedTask = {
   readyAt?: Date | null;
 };
 
-export type Forecast = { finish: Date; provisional: boolean; drivenBy: string | null };
+export type Forecast = { start?: Date; finish: Date; provisional: boolean; drivenBy: string | null };
 
 export class CycleError extends Error {
   constructor(public taskIds: string[]) {
@@ -82,10 +82,10 @@ export function forecast(tasks: SchedTask[], cal: WorkCalendar, now: Date): Map<
     }
     if (!start) start = now;
     if (t.durationMinutes == null) {
-      out.set(t.id, { finish: start, provisional: true, drivenBy });
+      out.set(t.id, { start, finish: start, provisional: true, drivenBy });
       continue;
     }
-    out.set(t.id, { finish: addWorkingMinutes(start, t.durationMinutes, cal), provisional, drivenBy });
+    out.set(t.id, { start, finish: addWorkingMinutes(start, t.durationMinutes, cal), provisional, drivenBy });
   }
   return out;
 }
