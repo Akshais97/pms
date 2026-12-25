@@ -6,9 +6,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AtSign, Bell, Briefcase, CalendarCheck, CalendarDays, ChartNoAxesCombined, CircleHelp, ClipboardList, Clock3, Cookie, FileCheck2, FolderOpen, Inbox, LayoutGrid, ListChecks,
   GanttChart, Radar, ScanSearch, LogOut, MessagesSquare, Moon, PanelsTopLeft, Route, Sparkles, SquareCheck, UserRound, Users, Wrench,
+  Building2, CalendarClock, ChartColumn, KanbanSquare, ListTodo, ReceiptText, Scale, Settings2, UsersRound,
 } from "lucide-react";
 import { api } from "@/lib/client/api";
-import { AGENCY_NAV, INBOX_NAV, NAV, ALL_LEAVES } from "@/lib/shared/routes";
+import { AGENCY_GROUPS, AGENCY_QUEUE, agencyLink, wPath, INBOX_NAV, NAV, ALL_LEAVES, type NavLeaf } from "@/lib/shared/routes";
+import { ClientSwitch } from "@/components/agency/ClientSwitch";
 import Navigation, { FinderPanel, type KitIcon, type KitItem, type KitMenu } from "./kit/Navigation";
 import { AskProject, AssistantProvider } from "./kit/Assistant";
 import { KitView } from "./kit/View";
@@ -33,6 +35,8 @@ export type AccountInfo = {
 };
 
 const Ctx = createContext<AccountInfo | null>(null);
+/** Lets the agency workspace reuse a client's components for one chosen client. */
+export const AccountProvider = Ctx.Provider;
 export function useAccount() {
   const v = useContext(Ctx);
   if (!v) throw new Error("useAccount outside Shell");
@@ -61,12 +65,34 @@ export function useInbox() {
   return { data: hydrated ? data : undefined, isLoading: !hydrated || isLoading, isError: hydrated && isError, error, refetch };
 }
 
+export const AGENCY_ICONS: Record<string, KitIcon> = { today: ListTodo, clients: Building2, intake: Inbox, production: KanbanSquare, schedule: CalendarClock, commercial: ReceiptText, team: UsersRound, reporting: ChartColumn, delays: Scale, admin: Settings2 };
+
 /** Icons from files/app/links.ts, keyed by the route registry. */
 const ICONS: Record<string, KitIcon> = {
   overview: LayoutGrid, approvals: SquareCheck, briefs: ClipboardList, projects: PanelsTopLeft, timeline: Route, scope: FileCheck2, calendar: CalendarDays, campaigns: CalendarCheck,
   gantt: GanttChart, risk: Radar, quality: ScanSearch, "social-report": ChartNoAxesCombined,
   files: FolderOpen, meetings: Users, reports: ChartNoAxesCombined, inbox: MessagesSquare, notifications: Bell, mentions: AtSign, reminders: Clock3, "pending-actions": ListChecks, help: CircleHelp, agency: Wrench,
 };
+
+/** Use only authorised account IDs. A portfolio link can defer an account-specific choice. */
+export function sharedLink(leaf: NavLeaf, accountId?: string) {
+  return accountId ? wPath(accountId, leaf.path) : "/agency/open?to=" + encodeURIComponent(leaf.key);
+}
+
+export function agencyMenus(manager: boolean, selected?: string, sole?: string): KitMenu[] {
+  return AGENCY_GROUPS.map(group => ({
+    name: group.label,
+    items: group.items.filter(a => !a.managerOnly || manager).map(a => {
+      const internal = a.path.startsWith("/agency/");
+      return {
+        key: a.key, label: a.label,
+        icon: internal ? AGENCY_ICONS[a.key] ?? ICONS[a.key] : ICONS[a.key],
+        href: internal ? agencyLink(a.path, selected) : sharedLink(a, selected ?? sole),
+      };
+    }),
+    action: group.key === "approvals" ? { label: "View pending actions", href: agencyLink(AGENCY_QUEUE, selected) } : undefined,
+  }));
+}
 
 export function Shell({ info, children }: { info: AccountInfo; children: React.ReactNode }) {
   const qc = useQueryClient();
@@ -100,12 +126,11 @@ export function Shell({ info, children }: { info: AccountInfo; children: React.R
 
   const item = (key: string, label: string, path: string): KitItem => ({ key, label, href: base + path, icon: ICONS[key] ?? Briefcase });
   const groups = NAV.filter((g) => g.key !== "overview");
-  const menus: KitMenu[] = groups.map((g) => ({
+  const menus: KitMenu[] = info.isAgency ? agencyMenus(info.isPM, info.accountId) : groups.map((g) => ({
     name: g.label,
     items: g.items.filter(i => !i.agencyOnly || info.isAgency).map((i) => item(i.key, i.label, i.path)),
     action: g.key === "approvals" ? { label: "View pending actions", href: `${base}/inbox?tab=actions` } : undefined,
   }));
-  if (info.isAgency) menus.push({ name: "Desk", label: "Desk", items: [item(AGENCY_NAV.key, AGENCY_NAV.label, AGENCY_NAV.path)] });
 
   // Current page and group, from the registry.
   const rest = pathname.slice(base.length) || "/overview";
@@ -117,7 +142,7 @@ export function Shell({ info, children }: { info: AccountInfo; children: React.R
     <Ctx.Provider value={info}>
       <DragHand />
       {!info.isAgency && <PortalBoot kind="client" />}
-      <AssistantProvider accountId={info.accountId} accountName={info.accountName} onOpenChange={setAssistantOpen}>
+      <AssistantProvider accountId={info.accountId} accountName={info.accountName} agency={info.isAgency} onOpenChange={setAssistantOpen}>
         <a className="skip" href="#main">Skip to content</a>
         <ShellNav
           info={info} base={base} menus={menus} current={current} currentGroup={currentGroup} suppress={assistantOpen}
@@ -147,13 +172,16 @@ function ShellNav({ info, base, menus, current, currentGroup, suppress, item, on
   const count = (key: string) =>
     key === "pending-actions" ? pending : key === "inbox" ? inbox.data?.unread.conversations ?? 0 : key === "notifications" ? inbox.data?.unread.notifications ?? 0 : key === "mentions" ? inbox.data?.unread.mentions ?? 0 : 0;
   const accountItems: KitItem[] = [
-    ...info.accounts.filter((a) => a.id !== info.accountId).map((a) => ({ key: `acct-${a.id}`, label: `Switch to ${a.name}`, href: `/w/${a.id}/overview`, icon: Briefcase })),
+    ...(info.isAgency ? [item("overview", "Client overview", "/overview")] : info.accounts.filter((a) => a.id !== info.accountId).map((a) => ({ key: `acct-${a.id}`, label: `Switch to ${a.name}`, href: `/w/${a.id}/overview`, icon: Briefcase }))),
     item("team", "People on this account", "/team"),
     { key: "theme", label: "Light / dark theme", href: "#", icon: Moon, onSelect: onTheme },
     { key: "cookies", label: "Cookie settings", href: "#", icon: Cookie, onSelect: onCookies },
     item("help", "Help & Support", "/help"),
     { key: "signout", label: "Sign out", href: "#", icon: LogOut, onSelect: onSignOut },
   ];
+  // Switching client keeps the agency on the page it is reading. A single project or brief has no twin, so its list opens.
+  const path = ALL_LEAVES.find((l) => l.key === current)?.path ?? "/overview";
+  const clientRows = info.accounts.length < 2 ? [] : [{ id: "all", name: "All clients", href: "/agency/today" }, ...info.accounts.filter((a) => a.id !== info.accountId).map((a) => ({ id: a.id, name: a.name, href: `/w/${a.id}${path}` }))];
   const utilities: KitMenu[] = [
     {
       name: "Inbox",
@@ -169,14 +197,15 @@ function ShellNav({ info, base, menus, current, currentGroup, suppress, item, on
     },
     {
       name: "Account",
-      label: `Account: ${info.user.displayName}`,
+      label: `Account: ${info.user.displayName}${info.isAgency ? `. Client: ${info.accountName}` : ""}`,
       icon: <UserRound size={21} aria-hidden />,
       render: (close) => (
         <div>
           <div style={{ padding: "10px 10px 14px", textTransform: "uppercase" }}>
             {info.user.displayName}
-            <div style={{ opacity: 0.6, marginTop: 6, fontSize: 12 }}>{info.accountName} · {info.role.replace(/_/g, " ")}</div>
+            <div style={{ opacity: 0.6, marginTop: 6, fontSize: 12 }}>{!info.isAgency && `${info.accountName} · `}{info.role.replace(/_/g, " ")}</div>
           </div>
+          {info.isAgency && <ClientSwitch selected={info.accountName} rows={clientRows} onPick={close} />}
           <AccountOptions items={accountItems.map(entry=>entry.onSelect ? {...entry,onSelect:()=>{close();entry.onSelect?.();}} : entry)} />
         </div>
       ),
@@ -184,8 +213,8 @@ function ShellNav({ info, base, menus, current, currentGroup, suppress, item, on
   ];
   return (
     <Navigation
-      brand={{ label: <>{PRODUCT}<span>.</span></>, href: `${base}/overview`, aria: "Go to Overview" }}
-      home={{ label: "Overview", href: `${base}/overview` }}
+      brand={{ label: <>{PRODUCT}<span>.</span></>, href: info.isAgency ? "/agency/today" : `${base}/overview`, aria: "Go to Overview" }}
+      home={{ label: "Overview", href: info.isAgency ? agencyLink("/agency/today", info.accountId) : `${base}/overview` }}
       menus={menus}
       utilities={utilities}
       current={current}
@@ -195,7 +224,7 @@ function ShellNav({ info, base, menus, current, currentGroup, suppress, item, on
   );
 }
 
-function AccountOptions({ items }: { items: KitItem[] }) {
+export function AccountOptions({ items }: { items: KitItem[] }) {
   // Same markup as the kit's option list; buttons for actions, links for pages.
   return (
     <ul className="options">

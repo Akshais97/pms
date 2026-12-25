@@ -1,0 +1,14 @@
+/* The client block in the agency's account menu. Colours come from the menu, so both themes follow it. */
+.cs { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); }
+.cs-now { display: flex; align-items: center; gap: 14px; padding: 12px; border-radius: 7px; background: var(--paper); }
+.cs-mark { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 7px; background: var(--action); color: var(--on-action, #fff); }
+.cs-mark[data-all] { background: color-mix(in srgb, var(--ink) 12%, transparent); color: inherit; }
+.cs-now p { flex: 1; min-width: 0; margin: 0; line-height: 1.3; }
+.cs-now small { display: block; margin-bottom: 3px; font-size: 12px; opacity: .72; }
+.cs-now strong { display: block; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.cs-now a { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 40px; font-size: 13px; text-decoration: underline; text-underline-offset: 4px; }
+.cs h3 { margin: 14px 10px 4px; font: inherit; font-size: 12px; opacity: .72; }
+.cs-list { max-height: 208px; overflow-y: auto; overscroll-behavior: contain; }
+.kit-nav .cs-list .option { padding: 5px 10px; gap: 12px; }
+.kit-nav .cs-list .tile { width: 36px; height: 36px; }
+@media (max-width: 470px) { .cs-now { flex-wrap: wrap; } .cs-now a { flex-basis: 100%; padding-left: 56px; min-height: 32px; } }

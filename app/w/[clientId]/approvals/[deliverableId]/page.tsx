@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import { entryLabel, VersionViewer, type ViewerEntry } from "@/components/VersionViewer";
@@ -12,7 +12,7 @@ import { ThreadView } from "@/components/ThreadView";
 
 import { PinViewer } from "@/components/PinViewer";
 import type { Version, Slide, Pin } from "@/components/ReviewTypes";
-type Deliverable = { id: string; title: string; category: string; project_name: string; revision: number; rounds: number; active_version_id: string | null; released_version_id: string | null; canDecide: boolean; versions: Version[]; demoViewer?: boolean };
+type Deliverable = { id: string; title: string; category: string; project_name: string; revision: number; rounds: number; active_version_id: string | null; released_version_id: string | null; canDecide: boolean; versions: Version[] };
 
 export default function ReviewPage() {
   const acct = useAccount();
@@ -22,39 +22,17 @@ export default function ReviewPage() {
   const key = ["deliverable", acct.accountId, deliverableId];
   const q = useQuery({ queryKey: key, queryFn: () => api<Deliverable>(`/api/portal/clients/${acct.accountId}/deliverables/${deliverableId}`), refetchInterval: 15_000 });
   const d = q.data;
-  const requested = sp.get("version");
-  const versionId = d?.demoViewer && (requested === "demo-3" || requested === "demo-2") ? "preview-2" : requested ?? d?.active_version_id ?? d?.versions.at(-1)?.id;
+  // Only real, published (or, for the agency, prepared) versions. No sample history is ever added.
+  const versionId = sp.get("version") ?? d?.active_version_id ?? d?.versions.at(-1)?.id;
   const v = d?.versions.find((x) => x.id === versionId) ?? d?.versions.at(-1);
-  const entries: ViewerEntry[] = d?.demoViewer && v ? [
-    { ...v, exampleTitle: "First version" },
-    { id: "preview-2", draft: "V2", slides: v.slides, pins: [], change_note: "Approved Version" },
-  ] : d?.versions ?? [];
-  const demoFile = d?.demoViewer ? v?.slides[0]?.file_id : undefined;
+  const entries: ViewerEntry[] = d?.versions ?? [];
   const imagePath = (id: string) => `/api/portal/clients/${acct.accountId}/files/${id}/download?inline=1`;
-  const path = demoFile ? imagePath(demoFile) : "";
-  // Keep one guarded read in memory only while this review is open.
-  const [preview, setPreview] = useState<{ path: string; src: string }>();
-  useEffect(() => {
-    if (!path) return;
-    const controller = new AbortController();
-    let src = "";
-    fetch(path, { signal: controller.signal, priority: "high" }).then(async response => {
-      if (!response.ok) throw new Error("Preview unavailable");
-      const blob = await response.blob();
-      if (controller.signal.aborted) return;
-      src = URL.createObjectURL(blob);
-      setPreview({ path, src });
-    }).catch(() => {
-      if (!controller.signal.aborted) setPreview({ path, src: path });
-    });
-    return () => { controller.abort(); if (src) URL.revokeObjectURL(src); };
-  }, [path]);
   const active = entries.find(entry => entry.id === versionId) ?? v;
   const [slidePick, setSlideNo] = useState<{version: string; slide: number} | null>(null);
   const [compareWith, setCompareWith] = useState<string | null>(null);
 
   const selectedPin = sp.get("pin");
-  const fileUrl = (id: string) => id === demoFile && preview?.path === path ? preview.src : imagePath(id);
+  const fileUrl = imagePath;
   const setVersion = (id:string) => {
     if (id === active?.id) return;
     setCompareWith(null);
@@ -74,48 +52,33 @@ export default function ReviewPage() {
 
   const slide = v.slides.find((s) => s.slide_no === slideNo) ?? v.slides[0];
   const other = entries.find(x => x.id === compareWith && x.id !== active.id);
-  const demo = "draft" in active;
-  const comment = (entry: ViewerEntry) => {
-    if (!d.demoViewer) return null;
-    const text = entry.id === v.id ? "Could we give the headline a little more space above the product?"
-      : entry.id === "preview-2" ? "The spacing looks good on mobile. Happy with this version." : null;
-    return text && <p className="small"><strong>Sample comment</strong> · {text}</p>;
-  };
   const canDecideThis = d.canDecide && v.assignedToMe && v.status === "in_review" && d.active_version_id === v.id;
 
   return (
     <>
       <Link className="btn ghost sm" href={`/w/${acct.accountId}/approvals${v.status === "in_review" ? "" : "?tab=history"}`}><ArrowLeft size={16} aria-hidden /> Approval Studio</Link>
       <PageHead eyebrow={`${d.project_name} · ${d.category}`} title={d.title}>
-        {demo ? <span className="badge">{active.draft} · Preview only</span> : <>
         <span className="badge">V{v.seq}</span>
         <span className={`badge ${v.status === "approved" ? "green" : v.status === "in_review" ? "pink" : v.status === "changes_requested" ? "warn" : ""}`}>{VERSION_LABEL[v.status]}</span>
         <span className="badge">{d.rounds} revision round{d.rounds === 1 ? "" : "s"}</span>
-        </>}
       </PageHead>
 
       <VersionViewer versions={entries} active={active} timezone={acct.timezone} onOpen={setVersion} onCompare={setCompareWith}>
-          {path && preview?.path !== path ? <Loading /> : other ? (
+          {other ? (
             <div className="grid cols-2">
               {entries.filter(x => x === active || x === other).map((x) => (
                 <div key={x.id} className="card">
-                  <div className="spread"><strong>{entryLabel(x)}</strong><span className="small muted">{"draft" in x ? "Preview" : <When at={x.published_at ?? x.created_at} tz={acct.timezone} />}</span></div>
+                  <div className="spread"><strong>{entryLabel(x)}</strong><span className="small muted"><When at={x.published_at ?? x.created_at} tz={acct.timezone} /></span></div>
                   <Viewer slide={x.slides.find((s) => s.slide_no === slideNo) ?? x.slides[0]} pins={x.pins} url={fileUrl} interactive={false} />
-                  <p className="small muted">{"draft" in x ? x.change_note : x.exampleTitle || x.change_note || "No change note."}</p>{comment(x)}
+                  <p className="small muted">{x.change_note || "No change note."}</p>
                 </div>
               ))}
-              <div className="row" style={{ gridColumn: "1/-1" }}>{!demo && v.slides.length > 1 && v.slides.map(s=><button key={s.slide_no} className="btn sm" aria-pressed={slide.slide_no===s.slide_no} onClick={()=>chooseSlide(s.slide_no)}>Slide {s.slide_no}</button>)}<button className="btn sm" onClick={() => setCompareWith(null)}>Close comparison</button></div>
+              <div className="row" style={{ gridColumn: "1/-1" }}>{v.slides.length > 1 && v.slides.map(s=><button key={s.slide_no} className="btn sm" aria-pressed={slide.slide_no===s.slide_no} onClick={()=>chooseSlide(s.slide_no)}>Slide {s.slide_no}</button>)}<button className="btn sm" onClick={() => setCompareWith(null)}>Close comparison</button></div>
             </div>
-          ) : demo ? (
-            <Viewer slide={active.slides[0]} pins={[]} url={fileUrl} interactive={false} />
           ) : (
             <PinViewer key={v.id} version={v} choose={chooseSlide} slide={slide} url={fileUrl} selectedPin={selectedPin} onSelectPin={setSelectedPin} onPinned={() => qc.invalidateQueries({ queryKey: key })} />
           )}
-        {!other && comment(active)}
-        {demo ? <div className="spread">
-          <span className="small muted">This preview uses the V1 image. Approval status is unchanged.</span>
-          <button type="button" className="btn sm" onClick={() => setVersion(v.id)}>Return to V{v.seq}</button>
-        </div> : <div className="studio-decision">
+        <div className="studio-decision">
           <DecisionPanel key={v.id} d={d} v={v} canDecide={canDecideThis} queryKey={key} onOpenVersion={setVersion} />
           {v.thread_id && (
             <section className="card" aria-labelledby="gen-h">
@@ -123,7 +86,7 @@ export default function ReviewPage() {
               <ThreadView threadId={v.thread_id} compact />
             </section>
           )}
-        </div>}
+        </div>
       </VersionViewer>
     </>
   );

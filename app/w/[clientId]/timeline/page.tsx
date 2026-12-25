@@ -1,20 +1,31 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/client/api";
 import { useAccount } from "@/components/Shell";
 import { BlockersPanel, DatesPanel } from "@/components/TimelineActions";
 import { Empty, ErrorState, Loading, PageHead, SideBadge, STAGE_LABEL, When } from "@/components/ui";
 
-type TL = { asOf: string; problem: string | null; timezone: string; tasks: { id: string; project: string; title: string; side: string; stage: string; owner: string | null; original: string | null; agreed: string | null; actual: string | null; forecast: string | null; provisional: boolean; atRisk: boolean }[]; blockers: { id: string; side: string; cause: string; next_action: string; due_at: string; opened_at: string; resolved_at: string | null; resolution: string | null }[] };
+type TL = { asOf: string; problem: string | null; timezone: string; tasks: { id: string; project: string; title: string; side: string; stage: string; owner: string | null; original: string | null; agreed: string | null; actual: string | null; forecast: string | null; provisional: boolean; atRisk: boolean }[]; blockers: { id: string; side: string; cause: string; next_action: string; due_at: string; opened_at: string; resolved_at: string | null; resolution: string | null; disputed_at: string | null; dispute_note: string | null; dispute_answer: string | null; dispute_closed_at: string | null; corrected_at: string | null }[] };
 
 export default function TimelinePage() {
   const acct = useAccount();
   const sp = useSearchParams();
   const project = sp.get("project");
-  const q = useQuery({ queryKey: ["timeline", acct.accountId, project], queryFn: () => api<TL>(`/api/portal/clients/${acct.accountId}/timeline${project ? `?project=${project}` : ""}`) });
+  const blocker = sp.get("blocker");
+  const filters = new URLSearchParams();
+  if (project) filters.set("project", project);
+  if (blocker) filters.set("blocker", blocker);
+  const q = useQuery({ queryKey: ["timeline", acct.accountId, project, blocker], queryFn: () => api<TL>(`/api/portal/clients/${acct.accountId}/timeline?${filters}`) });
+  const selected = !!blocker && (q.data?.blockers.some(b => b.id === blocker) ?? false);
+  useEffect(() => {
+    if (!selected) return;
+    const row = document.getElementById(`blocker-${blocker}`);
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "center" });
+  }, [blocker, selected]);
   const range = useMemo(() => {
     const ts = (q.data?.tasks ?? []).flatMap((t) => [t.original, t.agreed, t.forecast, t.actual]).filter(Boolean).map((x) => new Date(x!).getTime());
     if (!ts.length) return null;

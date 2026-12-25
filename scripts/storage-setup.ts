@@ -19,9 +19,12 @@ async function main() {
   const existing = await sb.storage.getBucket(BUCKET);
   if (existing.data) {
     if (existing.data.public) throw new Error(`Bucket ${BUCKET} is public. Make it private in Supabase before continuing.`);
+    // Comments take files up to 30 MB.
+    const limit = await sb.storage.updateBucket(BUCKET, { public: false, fileSizeLimit: 31 * 1024 * 1024 });
+    if (limit.error) throw new Error(`could not set the size limit: ${limit.error.message}`);
     console.log(`Bucket ${BUCKET} exists and is private.`);
   } else {
-    const made = await sb.storage.createBucket(BUCKET, { public: false, fileSizeLimit: 25 * 1024 * 1024 });
+    const made = await sb.storage.createBucket(BUCKET, { public: false, fileSizeLimit: 31 * 1024 * 1024 });
     if (made.error) throw new Error(`could not create bucket: ${made.error.message}`);
     console.log(`Created private bucket ${BUCKET}.`);
   }

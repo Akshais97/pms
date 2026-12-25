@@ -11,7 +11,7 @@ import {
   Mail, Megaphone, MessageCircle, Search, Send, Video,
 } from "lucide-react";
 import { markClientLogin } from "./startup/PortalBoot";
-import { api, errMsg, tryRefresh } from "@/lib/client/api";
+import { ApiClientError, api, errMsg, tryRefresh } from "@/lib/client/api";
 import Navigation from "./kit/Navigation";
 import RollLabel from "./kit/roll-label";
 import { Motion } from "./kit/motion";
@@ -47,10 +47,18 @@ function GoogleMark() {
   );
 }
 
-export function Landing({ returnTo, expired, openLogin }: { returnTo: string | null; expired: boolean; openLogin: boolean }) {
+const OAUTH_RESULT: Record<string, string> = {
+  google_unavailable: "Google sign-in isn't available right now. Use your email and password.",
+  google_cancelled: "Google sign-in was cancelled. Try again, or use your email and password.",
+  google_failed: "We couldn't finish signing in with Google. Try again, or use your email and password.",
+  no_access: "That Google account has no portal access. Use the email your agency invited, or ask them to add you.",
+};
+
+export function Landing({ returnTo, expired, openLogin, result = null }: { returnTo: string | null; expired: boolean; openLogin: boolean; result?: string | null }) {
   const { open: openCookies } = useConsent();
   const dialog = useRef<HTMLDialogElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(false);
@@ -59,6 +67,13 @@ export function Landing({ returnTo, expired, openLogin }: { returnTo: string | n
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"signin" | "forgot">("signin");
   const [checking, setChecking] = useState(expired);
+  const [google, setGoogle] = useState(false);
+  // Show Google only when the server says the provider is really enabled.
+  useEffect(() => {
+    let live = true;
+    fetch("/api/auth/providers").then((r) => r.json()).then((p: { google?: boolean }) => { if (live) setGoogle(p.google === true); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
 
   const showLogin = useCallback((m: "signin" | "forgot" = "signin") => {
     setMode(m);
@@ -72,7 +87,10 @@ export function Landing({ returnTo, expired, openLogin }: { returnTo: string | n
   useEffect(() => {
     if (!expired) {
       if (!openLogin) return;
-      const t = setTimeout(() => showLogin());
+      const t = setTimeout(() => {
+        showLogin();
+        if (result && OAUTH_RESULT[result]) (result === "google_cancelled" ? setNotice : setError)(OAUTH_RESULT[result]);
+      });
       return () => clearTimeout(t);
     }
     tryRefresh()
@@ -83,11 +101,12 @@ export function Landing({ returnTo, expired, openLogin }: { returnTo: string | n
           showLogin();
         }
       })
-      .catch(() => {
+      .catch((e) => {
         setChecking(false);
         showLogin();
+        setError(errMsg(e));
       });
-  }, [expired, openLogin, returnTo, showLogin]);
+  }, [expired, openLogin, returnTo, showLogin, result]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,13 +128,21 @@ export function Landing({ returnTo, expired, openLogin }: { returnTo: string | n
     setBusy(true);
     try {
       const session = await api<{ user: { side: string } }>("/api/auth/login", { method: "POST", json: { email, password, remember } });
-      if (session.user.side === "client") markClientLogin();
+      if (session.user.side === "client" || session.user.side === "agency") markClientLogin();
       window.location.assign(returnTo ?? "/select");
     } catch (err) {
       setError(errMsg(err));
       setBusy(false);
+      // After a refusal the password is what people retype.
+      if (err instanceof ApiClientError && err.status === 401) requestAnimationFrame(() => passwordRef.current?.select());
     }
   };
+  // Coming back with the browser's Back button must not leave the form saying "Logging in…".
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => { if (e.persisted) setBusy(false); };
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, []);
 
   return (
     <div className="landing" id="top">
@@ -201,7 +228,7 @@ export function Landing({ returnTo, expired, openLogin }: { returnTo: string | n
                 <input ref={emailRef} id="login-email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
                 {mode === "signin" && <>
                   <label htmlFor="login-password">Password</label>
-                  <input id="login-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <input ref={passwordRef} id="login-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
                   <label className="login-remember">
                     <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
                     Keep me signed in
@@ -210,12 +237,12 @@ export function Landing({ returnTo, expired, openLogin }: { returnTo: string | n
                 {error && <p id="login-err" className="login-error" role="alert">{error}</p>}
                 {notice && <p className="login-note" role="status">{notice}</p>}
                 <button type="submit" className="login-submit" disabled={busy}>{busy ? (mode === "forgot" ? "Sending…" : "Logging in…") : mode === "forgot" ? "Email me a link" : "Log in"}</button>
-                {/* Placeholder until Google is set up as a provider in Supabase; it says so instead of pretending to sign in. */}
-                {mode === "signin" && <>
+                {/* Shown only when Supabase reports the Google provider enabled. Only invited portal users get in. */}
+                {mode === "signin" && google && <>
                   <span className="login-or" aria-hidden>or</span>
-                  <button type="button" className="login-google" disabled={busy} onClick={() => { setError(null); setNotice("Google sign-in isn’t available yet. Use your email and password for now."); }}>
+                  <a className="login-google" aria-disabled={busy} href={`/api/auth/google?remember=${remember ? 1 : 0}&next=${encodeURIComponent(returnTo ?? "/select")}`}>
                     <GoogleMark />Sign in with Google
-                  </button>
+                  </a>
                 </>}
                 <button type="button" className="login-switch" onClick={() => { setMode(mode === "forgot" ? "signin" : "forgot"); setError(null); setNotice(null); }} disabled={busy}>
                   {mode === "forgot" ? "Back to log in" : "Forgot your password?"}
@@ -255,7 +282,8 @@ export function Landing({ returnTo, expired, openLogin }: { returnTo: string | n
         .ask-content .login-or{display:flex;align-items:center;gap:14px;margin:8px 0;font:11px/1.5 var(--mono);text-transform:uppercase;letter-spacing:.09em;color:#aaaca9}
         .ask-content .login-or::before,.ask-content .login-or::after{content:"";flex:1;height:1px;background:#ffffff2b}
         .ask-content form .login-google{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:54px;padding:0 18px;background:rgb(17 18 18 / 78%);color:#efefed;font:12px var(--mono);text-transform:uppercase;letter-spacing:.08em;border:1px solid #ffffff42;cursor:pointer}
-        .ask-content form .login-google:enabled:hover{background:#26272a;color:#fff;border-color:#ffffff80}
+        .ask-content form .login-google{text-decoration:none}
+        .ask-content form .login-google:hover{background:#26272a;color:#fff;border-color:#ffffff80}
         .ask-content form .login-google:disabled{color:#efefed;opacity:.55;cursor:default}
         .ask-content form .login-switch{justify-self:start;width:auto;color:#bdbeba;text-decoration:underline;text-underline-offset:5px;min-height:40px;padding:0;background:none;border:0;cursor:pointer;font:inherit;font-size:14px;text-transform:none;letter-spacing:0}
         .ask-content form .login-switch:enabled:hover{background:none;color:#fff}

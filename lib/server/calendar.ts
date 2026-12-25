@@ -69,6 +69,16 @@ export function workingMinutesBetween(a: Date, b: Date, cal: WorkCalendar): numb
   return Math.round(total);
 }
 
+/** Closing time of the working day that contains this instant, or of the next one when that day is over or off. */
+export function endOfWorkday(at: Date, cal: WorkCalendar): Date {
+  let day = toZdt(at, cal.zone).toPlainDate();
+  for (let i = 0; i < MAX_DAYS; i++, day = day.add({ days: 1 })) {
+    const w = windowFor(day, cal);
+    if (w && w.close.epochMilliseconds > at.getTime()) return toDate(w.close);
+  }
+  throw new Error("working calendar has no working time");
+}
+
 export const WORKDAY_MINUTES = (cal: WorkCalendar) =>
   Temporal.PlainTime.from(cal.open).until(Temporal.PlainTime.from(cal.close)).total({ unit: "minutes" });
 

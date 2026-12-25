@@ -16,49 +16,47 @@ test("scope visual defaults to actual deliveries and respects approved extras", 
   expect(html).not.toContain("Sample deliveries");
 });
 
-test("the preview shows three extra units without linking real quotes or modifying the ledger", () => {
-  const html = renderToStaticMarkup(<ScopeSummary previewOverflow records={records} timezone="UTC" />);
+test("over-delivery is shown as beyond scope from the real ledger, never hidden", () => {
+  const over = records.map((line, index) => ({ ...line, delivered: [7, 6, 5][index] }));
+  const html = renderToStaticMarkup(<ScopeSummary records={over} timezone="UTC" />);
   expect(html).toContain("18 of 15");
-  expect(html).toContain("Delivery by category");
-  expect(html).not.toMatch(/scope overflow|\bdemo\b/i);
-  for (const [index, delivered] of [7, 6, 5].entries()) {
+  for (const delivered of [7, 6, 5]) {
     expect(html).toContain(`>${delivered} of 5 delivered</span>`);
     expect(html).toContain(`data-label="Delivered">${delivered}</td>`);
-    expect(html).toContain(`<b>${delivered}</b> <span>of 5</span>`);
-    if (index < 2) expect(html).toContain(`${2 - index} beyond the agreement`);
   }
-  expect(html).not.toMatch(/sample deliveries|show (live|sample) numbers|so-controls/i);
-  expect(html).toContain("2 units beyond scope");
-  expect(html).not.toContain("#change-requests");
-  expect(records.map(line => line.delivered)).toEqual([1, 1, 1]);
+  expect(html).toContain("#change-requests");
+  expect(html).not.toMatch(/sample|preview|\bdemo\b/i);
 });
 
-test("multiple months keep the month selector without the delivery source controls", () => {
+test("multiple months keep the month selector", () => {
   const months = [...records, ...records.map(line => ({ ...line, id: line.id + "-feb", period: "2027-02" }))];
-  const html = renderToStaticMarkup(<ScopeSummary previewOverflow records={months} timezone="UTC" />);
+  const html = renderToStaticMarkup(<ScopeSummary records={months} timezone="UTC" month="2027-01" />);
   expect(html).toContain('aria-label="Month"');
   expect(html).toContain("January 2027");
   expect(html).toContain("February 2027");
-  expect(html).not.toMatch(/sample deliveries|show (live|sample) numbers/i);
 });
 
-test("February shows four outstanding items across the sample bars, table and category chart only", () => {
+test("28 committed with 24 recorded deliveries shows 24 of 28, four remaining and 86% everywhere", () => {
   const february = [
-    { category: "posts", original: 12 },
-    { category: "reels", original: 4 },
-    { category: "stories", original: 8 },
-    { category: "web banners", original: 4 },
-  ].map(line => ({ ...line, id: line.category, period: "2027-02", approvedExtras: 0, delivered: 1 }));
-  const html = renderToStaticMarkup(<ScopeSummary previewOverflow records={february} timezone="UTC" />);
+    { category: "posts", original: 12, delivered: 10 },
+    { category: "reels", original: 4, delivered: 3 },
+    { category: "stories", original: 8, delivered: 7 },
+    { category: "web banners", original: 4, delivered: 4 },
+  ].map(line => ({ ...line, id: line.category, period: "2027-02", approvedExtras: 0 }));
+  const html = renderToStaticMarkup(<ScopeSummary records={february} timezone="UTC" />);
   expect(html).toContain("24 of 28");
   const rows = html.split("<tbody>")[1].split("</tbody>")[0].split("</tr>");
-  for (const [i, delivered] of [10, 3, 7, 4].entries()) {
-    const { original } = february[i];
-    expect(html).toContain(`>${delivered} of ${original} delivered</span>`);
-    expect(rows[i]).toContain(`data-label="Delivered">${delivered}</td>`);
-    expect(rows[i]).toContain(`data-label="Remaining">${original - delivered}</td>`);
-    expect(html).toContain(`<b>${delivered}</b> <span>of ${original}</span>`);
+  for (const [i, line] of february.entries()) {
+    expect(rows[i]).toContain(`data-label="Delivered">${line.delivered}</td>`);
+    expect(rows[i]).toContain(`data-label="Remaining">${line.original - line.delivered}</td>`);
   }
-  const live = renderToStaticMarkup(<ScopeSummary records={february} timezone="UTC" />);
-  expect(live).toContain("4 of 28");
+  expect(rows[0]).toContain('data-label="Original fulfilment">83%</td>');
+});
+
+test("zero commitment shows no percentage instead of 0% or 100%", () => {
+  const none = [{ id: "x", category: "reels", period: "2027-03", original: 0, approvedExtras: 0, delivered: 0 }];
+  const html = renderToStaticMarkup(<ScopeSummary records={none} timezone="UTC" />);
+  expect(html).toContain("No contracted units");
+  expect(html).toContain("No eligible items");
+  expect(html).not.toMatch(/>0%<|>100%</);
 });

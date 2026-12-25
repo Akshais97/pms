@@ -107,3 +107,5 @@
 
 .gt-agreed {border-color:var(--green)}
 .gt-legend [data-k="agreed"] {background:var(--green)}
+/* Realistic finish: a hollow ring on the day past work points to. */
+.gt-real { position: absolute; z-index: 1; top: 50%; width: 15px; height: 15px; box-sizing: border-box; border: 2px solid var(--ink); border-radius: 50%; background: var(--surface); transform: translate(-50%, -50%); animation: gt-fade .34s ease-out; } .gt-legend i[data-k=real] { width: 13px; height: 13px; box-sizing: border-box; border: 2px solid var(--ink); border-radius: 50%; background: none; }

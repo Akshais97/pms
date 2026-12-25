@@ -28,11 +28,17 @@ export async function sharingState(ctx: AccessCtx) {
 export async function setProjectPublished(ctx: AccessCtx, projectId: string, input: { requestId: string; published: boolean }) {
   requirePM(ctx);
   if (!isUuid(projectId)) throw notFound();
-  const p = await one<{ id: string; name: string }>(`select id, name from portal.projects where id=$1 and tenant_id=$2 and account_id=$3`, [projectId, ctx.tenantId, ctx.accountId]);
+  const p = await one<{ id: string; name: string; published: boolean }>(`select id, name, published from portal.projects where id=$1 and tenant_id=$2 and account_id=$3`, [projectId, ctx.tenantId, ctx.accountId]);
   if (!p) throw notFound();
   return runCommand(ctx, "project.share", input.requestId, { projectId, ...input }, async (c) => {
     await c.query(`update portal.projects set published=$2 where id=$1`, [projectId, input.published]);
     await logActivity(c, { tenantId: ctx.tenantId, accountId: ctx.accountId, projectId, actorId: ctx.user.id, kind: input.published ? "project.shared" : "project.unshared", subjectKind: "project", subjectId: projectId, summary: `${p.name} ${input.published ? "shared with the client" : "hidden from the client"}`, clientVisible: input.published });
+    // A brief prepared while the project was private reaches the client now, once.
+    if (input.published && !p.published) {
+      const { noticeBriefRequested } = await import("./planning");
+      const waiting = await c.query<{ id: string; title: string; due_at: Date | null }>(`select id, title, due_at from portal.briefs where project_id=$1 and kind='monthly' and status='draft' and closed_at is null`, [projectId]);
+      for (const b of waiting.rows) await noticeBriefRequested(c, ctx, { id: b.id, title: b.title, dueAt: b.due_at });
+    }
     return { id: projectId, published: input.published };
   });
 }
@@ -66,12 +72,15 @@ export async function inviteMember(ctx: AccessCtx, input: { requestId: string; e
   if (!/^\S+@\S+\.\S+$/.test(email)) throw invalid({ email: "Enter a valid email address." });
   if (!name) throw invalid({ name: "Enter their name." });
   const side = AGENCY_ROLES.includes(input.role) ? "agency" : "client";
-  const caps = side === "client" ? input.capabilities.filter((c) => ["approve_creative", "approve_commercial", "client_admin"].includes(c)) : [];
+  const caps = side === "client" ? input.capabilities.filter((c) => ["approve_creative", "approve_commercial", "client_admin"].includes(c)) : input.role === "agency_member" ? input.capabilities.filter((c) => c === "brand_manager") : [];
 
   const existing = await one<{ id: string; side: string; tenant_id: string }>(`select id, side, tenant_id from portal.users where lower(email)=$1`, [email]);
   if (existing && existing.tenant_id !== ctx.tenantId) throw conflict("That email belongs to another organisation's portal. Use a different address.");
   if (existing && existing.side !== side) throw conflict(`That person is already set up as ${existing.side === "agency" ? "agency staff" : "a client user"}.`);
   let userId = existing?.id;
+  // A client admin adds new people. Changing what an existing person may do, or bringing back someone who
+  // was removed, stays with the agency.
+  if (clientAdmin && userId && (await one(`select 1 from portal.memberships where account_id=$1 and user_id=$2`, [ctx.accountId, userId]))) throw conflict("That person is already on this account, or was removed from it. Ask your agency to change their access.");
   if (!userId) {
     const sb = supabaseAdmin();
     const created = await sb.auth.admin.createUser({ email, email_confirm: true, user_metadata: { display_name: name } });

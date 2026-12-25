@@ -37,7 +37,7 @@ export async function collaborationReport(ctx: AccessCtx, f: ReportFilters) {
          select v.id, d.id deliverable, v.review_due_at due, x.decided_at, x.outcome,
            least(x.decided_at, (
              select min(m.created_at)
-             from portal.threads th join portal.messages m on m.thread_id=th.id
+             from portal.threads th join portal.messages m on m.thread_id=th.id and m.removed_at is null
              join portal.users u on u.id=m.author_id and u.side='client'
              left join portal.pins pin on pin.thread_id=th.id
              where th.project_id=p.id and m.created_at >= v.published_at and

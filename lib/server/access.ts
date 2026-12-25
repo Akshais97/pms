@@ -2,9 +2,10 @@ import "server-only";
 import { one, q, type Db } from "./db";
 import { forbidden, notFound } from "./errors";
 import type { SessionUser } from "./auth";
+import { agencyPolicy, type AgencyPolicy } from "@/lib/shared/agency";
 
 export type Role = "client_contributor" | "client_approver" | "agency_member" | "agency_pm";
-export type Capability = "approve_creative" | "approve_commercial" | "client_admin";
+export type Capability = "approve_creative" | "approve_commercial" | "client_admin" | "brand_manager";
 
 export type AccessCtx = {
   user: SessionUser;
@@ -16,7 +17,12 @@ export type AccessCtx = {
   role: Role;
   capabilities: Capability[];
   isAgency: boolean;
+  /** Project manager on this account, or an agency admin who is a member of it. */
   isPM: boolean;
+  isAdmin: boolean;
+  /** Does the internal creative review (brand managers, project managers and admins). */
+  canReviewInternally: boolean;
+  policy: AgencyPolicy;
   /** Account setting: any client with approve_creative may decide a review, not only the assigned approver. */
   anyApproverDecides: boolean;
 };
@@ -30,30 +36,51 @@ export const isUuid = (s: unknown): s is string => typeof s === "string" && UUID
  */
 export async function resolveAccount(user: SessionUser, accountId: string, db?: Db): Promise<AccessCtx> {
   if (!isUuid(accountId)) throw notFound();
-  const row = await one<{ name: string; timezone: string; role: Role; capabilities: Capability[]; portal_enabled: boolean; campaign_month: string | null; any_approver: boolean | null }>(
-    `select a.name, a.timezone, a.settings->>'campaignMonth' campaign_month, m.role, m.capabilities, a.portal_enabled, (a.settings->>'anyApproverCanDecide')::boolean any_approver
-       from portal.memberships m
-       join portal.accounts a on a.id = m.account_id and a.tenant_id = m.tenant_id
-      where m.account_id = $1 and m.user_id = $2 and m.tenant_id = $3 and m.active and m.revoked_at is null`,
-    [accountId, user.id, user.tenantId],
-    db,
-  );
+  const row = await one<AccessRow>(`${ACCESS_SQL} and m.account_id = $3`, [user.id, user.tenantId, accountId], db);
   if (!row) throw notFound();
-  const isAgency = row.role === "agency_pm" || row.role === "agency_member";
+  const ctx = toCtx(user, row);
   // Clients need the account enabled for the portal. Agency staff can prepare a disabled account.
-  if (!isAgency && !row.portal_enabled) throw notFound();
-  if (isAgency !== (user.side === "agency")) throw notFound();
+  if (!ctx.isAgency && !row.portal_enabled) throw notFound();
+  if (ctx.isAgency !== (user.side === "agency")) throw notFound();
+  return ctx;
+}
+
+type AccessRow = { account_id: string; name: string; timezone: string; role: Role; capabilities: Capability[]; portal_enabled: boolean; campaign_month: string | null; any_approver: boolean | null; admin: boolean; policy: unknown };
+const ACCESS_SQL = `select a.id account_id, a.name, a.timezone, a.settings->>'campaignMonth' campaign_month, m.role, m.capabilities, a.portal_enabled,
+         (a.settings->>'anyApproverCanDecide')::boolean any_approver, a.settings->'agency' policy, u.agency_admin admin
+    from portal.memberships m
+    join portal.accounts a on a.id = m.account_id and a.tenant_id = m.tenant_id
+    join portal.users u on u.id = m.user_id
+   where m.user_id = $1 and m.tenant_id = $2 and m.active and m.revoked_at is null`;
+
+/**
+ * Every client account this agency user works on, each with their role there. The agency workspace reads across
+ * clients only through this list, so an account without an active membership never appears.
+ */
+export async function agencyContexts(user: SessionUser, db?: Db): Promise<AccessCtx[]> {
+  if (user.side !== "agency") throw notFound();
+  const rows = await q<AccessRow>(`${ACCESS_SQL} and m.role like 'agency_%' order by a.name`, [user.id, user.tenantId], db);
+  return rows.map((r) => toCtx(user, r));
+}
+
+function toCtx(user: SessionUser, row: AccessRow): AccessCtx {
+  const isAgency = row.role === "agency_pm" || row.role === "agency_member";
+  const isAdmin = isAgency && row.admin === true;
+  const isPM = row.role === "agency_pm" || isAdmin;
   return {
     user,
     tenantId: user.tenantId,
-    accountId,
+    accountId: row.account_id,
     accountName: row.name,
     campaignMonth: row.campaign_month ?? undefined,
     timezone: row.timezone,
     role: row.role,
     capabilities: row.capabilities ?? [],
     isAgency,
-    isPM: row.role === "agency_pm",
+    isPM,
+    isAdmin,
+    canReviewInternally: isAgency && (isPM || (row.capabilities ?? []).includes("brand_manager")),
+    policy: agencyPolicy(row.policy),
     anyApproverDecides: row.any_approver === true,
   };
 }
@@ -76,7 +103,7 @@ export function canDecideCommercial(ctx: AccessCtx) {
   return !ctx.isAgency && ctx.capabilities.includes("approve_commercial");
 }
 export function requirePM(ctx: AccessCtx) {
-  if (!ctx.isPM) throw forbidden("Only the assigned agency project manager can do this.");
+  if (!ctx.isPM) throw forbidden("Only the project manager or an admin can do this.");
 }
 export function requireAgency(ctx: AccessCtx) {
   if (!ctx.isAgency) throw forbidden();
@@ -99,6 +126,20 @@ export async function requireProject(ctx: AccessCtx, projectId: string, db?: Db)
 
 /** SQL fragment: project visibility for the current context. Bind $1=tenant, $2=account, $3=isAgency. */
 export const VISIBLE_PROJECT_SQL = `p.tenant_id = $1 and p.account_id = $2 and ($3::boolean or p.published)`;
+
+/**
+ * Who sees a conversation. Clients need a published project, plus a shared task, or a version they received, or a pin on
+ * one that isn't an internal note. Agency members see every conversation of the account. Bind $1=tenant, $2=account,
+ * $3=isAgency; tables t (threads) and p (projects).
+ */
+export const VISIBLE_THREAD_SQL = `
+  t.tenant_id = $1 and t.account_id = $2 and ($3::boolean or (
+    p.published and (
+      t.anchor_kind = 'project'
+      or (t.anchor_kind = 'task' and exists (select 1 from portal.tasks k where k.id = t.anchor_id and k.shared))
+      or (t.anchor_kind = 'version' and exists (select 1 from portal.versions v where v.id = t.anchor_id and v.published_at is not null))
+      or (t.anchor_kind = 'pin' and exists (select 1 from portal.pins pn join portal.versions v on v.id = pn.version_id where pn.id = t.anchor_id and v.published_at is not null and not pn.internal))
+    )))`;
 
 /** Active members of an account (for mentions, reviewer choice, recipients). */
 export async function accountMembers(ctx: AccessCtx, db?: Db) {

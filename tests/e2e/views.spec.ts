@@ -33,6 +33,8 @@ test("a client cannot open another client's workspace, page or agency desk", asy
   }
   const desk = await a.page.goto(`/w/${a.accountId}/agency`);
   expect(desk?.status()).toBe(404);
+  for (const p of ["today", "production", "admin"]) { await a.page.goto(`/agency/${p}`); await a.page.waitForURL(/\/w\/[0-9a-f-]{36}\/overview/); } // sent to their own account
+  for (const p of ["today", "clients", "intake", "production", "team", "admin", `schedule?client=${a.accountId}`]) expect((await a.page.request.get(`/api/portal/agency/${p}`)).status(), p).toBe(404);
   const api = await b.page.request.get(`/api/portal/clients/${a.accountId}/projects`);
   expect(api.status()).toBe(404);
   await a.page.context().close();
@@ -96,7 +98,7 @@ test("assistant opens from the corner launcher and shortcut, answers or degrades
   await page.context().close();
 });
 
-test("landing: section links, log-in button, Google placeholder, cookie choice and deep links", async ({ browser }) => {
+test("landing: section links, log-in button, Google sign-in gating, cookie choice and deep links", async ({ browser }) => {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await page.goto("/");
@@ -112,8 +114,19 @@ test("landing: section links, log-in button, Google placeholder, cookie choice a
   await nav.getByRole("button", { name: "Log in" }).click();
   const login = page.getByRole("dialog", { name: "Log in" });
   await expect(login).toBeVisible();
-  await login.getByRole("button", { name: "Sign in with Google" }).click();
-  await expect(login.getByRole("status")).toContainText("Google sign-in isn’t available yet");
+  // Google shows only when the auth provider reports it enabled; a direct or forged visit never signs in.
+  const { google } = await (await page.request.get("/api/auth/providers")).json();
+  await expect(login.getByRole("link", { name: "Sign in with Google" })).toHaveCount(google ? 1 : 0);
+  await page.keyboard.press("Escape");
+  if (!google) {
+    await page.goto("/api/auth/google");
+    await expect(page).toHaveURL(/\?login=google_unavailable/);
+    await expect(page.getByRole("dialog", { name: "Log in" }).getByRole("alert")).toContainText("Google sign-in isn't available right now");
+    await page.keyboard.press("Escape");
+  }
+  await page.goto("/api/auth/callback?code=forged&s=forged");
+  await expect(page).toHaveURL(/\?login=google_failed/);
+  expect((await ctx.cookies()).some((c) => c.name === "pp_at")).toBe(false);
   await page.keyboard.press("Escape");
   // Signed-out deep link asks to log in; the banner stays dismissed on reload.
   await page.goto("/go/approvals");

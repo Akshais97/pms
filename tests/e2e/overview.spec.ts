@@ -6,6 +6,7 @@ test("overview aligns the metric values, project counts and actions across break
   try {
     const base = `/w/${accountId}`;
     const action = "Approve or request changes";
+    const blockerUrl = base + "/timeline?project=00000000-0000-4000-8000-000000000001&blocker=00000000-0000-4000-8000-000000000002#blocker-00000000-0000-4000-8000-000000000002";
     await page.route(`**/api/portal/clients/${accountId}/overview`, async (route) => {
       const response = await route.fetch();
       const data = await response.json();
@@ -14,11 +15,17 @@ test("overview aligns the metric values, project counts and actions across break
         project: "February campaign", owner: "You", consequence: "Production is waiting.",
         overdue: true, dueAt: data.asOf, nextAction: action, link: base + "/approvals",
       }];
+      data.blockers = [{ id: "00000000-0000-4000-8000-000000000002", cause: "Waiting on images", next_action: "Send images",
+        side: "client", due_at: data.asOf, project: "February campaign", link: blockerUrl }];
       await route.fulfill({ response, json: data });
     });
     await page.reload();
     const review = page.getByRole("link", { name: action });
     await expect(review).toBeVisible();
+    await expect(page.getByRole("link", { name: /Waiting on images/ })).toHaveAttribute("href", blockerUrl);
+    await review.hover();
+    await expect(page.locator("html")).toHaveAttribute("data-hand", "point");
+    await page.emulateMedia({ reducedMotion: "reduce" });
     const project = page.locator('section[aria-labelledby="pj"] a[href*="/projects/"]').first();
     await expect(project).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
@@ -48,6 +55,8 @@ test("overview aligns the metric values, project counts and actions across break
     await page.getByRole("link", { name: "All pending actions" }).click();
     await expect(page).toHaveURL(base + "/inbox?tab=actions");
   } finally {
+    // Coming back refreshes the overview quietly; that request may still be running here.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     await page.context().close();
   }
 });

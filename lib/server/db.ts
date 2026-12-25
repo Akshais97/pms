@@ -14,7 +14,8 @@ function makePool() {
   cleaned.searchParams.delete("schema");
   return new Pool({
     connectionString: cleaned.toString(),
-    ssl: { rejectUnauthorized: false },
+    // Local test databases have no TLS; hosted ones (Supabase) need it.
+    ssl: /^(localhost|127\.0\.0\.1)$/.test(cleaned.hostname) ? false : { rejectUnauthorized: false },
     max: Number(process.env.PORTAL_DB_POOL_MAX ?? 5),
     connectionTimeoutMillis: 10_000,
     idleTimeoutMillis: 20_000,

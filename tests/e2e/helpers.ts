@@ -23,8 +23,8 @@ export const interactive = (page: Page) =>
 const logins = new Map<string, Cookie[]>();
 
 /** Separate browser context = separate session (cookies, storage). Returns the page and the client-account id it landed on. */
-export async function signIn(browser: Browser, who: string, opts: { account?: string; viewport?: { width: number; height: number }; fresh?: boolean } = {}) {
-  const ctx = await browser.newContext(opts.viewport ? { viewport: opts.viewport } : {});
+export async function signIn(browser: Browser, who: string, opts: { account?: string; viewport?: { width: number; height: number }; fresh?: boolean; timezoneId?: string } = {}) {
+  const ctx = await browser.newContext({ ...(opts.viewport ? { viewport: opts.viewport } : {}), ...(opts.timezoneId ? { timezoneId: opts.timezoneId } : {}) });
   // Cookie choice already made (the banner itself is covered in views.spec).
   const base = process.env.PORTAL_E2E_BASE_URL ?? "http://localhost:3001";
   await ctx.addCookies([{ name: "pp_consent", value: "necessary", url: base }]);
@@ -42,8 +42,13 @@ export async function signIn(browser: Browser, who: string, opts: { account?: st
   }
   const chooser = page.getByRole("heading", { name: "Choose an account" });
   await expect(async () => {
-    expect(/\/w\/[0-9a-f-]{36}/.test(page.url()) || (await chooser.isVisible())).toBe(true);
+    expect(/\/w\/[0-9a-f-]{36}|\/agency\//.test(page.url()) || (await chooser.isVisible())).toBe(true);
   }).toPass({ timeout: 30_000 });
+  // The agency starts on its own list across clients. Tests that need one client's portal open it from there.
+  if (page.url().includes("/agency/")) {
+    const { clients } = await (await page.request.get("/api/portal/agency/clients")).json() as { clients: { id: string; name: string }[] };
+    await page.goto(`/w/${clients.find((c) => c.name.startsWith(opts.account ?? "Test Client A"))!.id}/overview`);
+  }
   if (!/\/w\/[0-9a-f-]{36}/.test(page.url())) {
     await page.getByRole("link", { name: new RegExp(opts.account ?? "Test Client A") }).first().click();
     await page.waitForURL(/\/w\/[0-9a-f-]{36}/);

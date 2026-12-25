@@ -18,6 +18,10 @@ export type KitMenu = {
   action?: { label: string; href?: string; onSelect?: () => void };
   /** Custom panel body (the assistant/search panel). */
   render?: (close: () => void) => ReactNode;
+  /** A plain link instead of a dropdown, like the Overview link. */
+  href?: string;
+  /** Number beside a link, such as overdue work. */
+  count?: number;
   /** Icon-only trigger in the utilities area. */
   icon?: ReactNode;
   label?: string;
@@ -44,7 +48,7 @@ export function Options({ items, current }: { items: KitItem[]; current?: string
               <Arrow />
             </button>
           ) : (
-            <Link className="option" href={href} aria-current={current === key ? "page" : undefined}>
+            <Link className="option" href={href} prefetch aria-current={current === key ? "page" : undefined}>
               <span className="tile"><Icon aria-hidden size={24} strokeWidth={1.5} /></span>
               <span className="text">{label}</span>
               <Arrow />
@@ -74,12 +78,14 @@ function Section({ menu, current, close }: { menu: KitMenu; current?: string; cl
   );
 }
 
-function Directory({ home, menus, current, close }: { home?: { label: string; href: string }; menus: KitMenu[]; current?: string; close: () => void }) {
+function Directory({ home, menus, current, currentGroup, close }: { home?: { label: string; href: string }; menus: KitMenu[]; current?: string; currentGroup?: string; close: () => void }) {
   const [expanded, setExpanded] = useState<string>();
   return (
     <div className="directory">
       {home && <Link href={home.href} aria-current={current === "overview" ? "page" : undefined}>{home.label}</Link>}
-      {menus.map((menu) => (
+      {menus.map((menu) => menu.href ? (
+        <Link key={menu.name} href={menu.href} aria-current={currentGroup === menu.name ? "page" : undefined}>{menu.name}{!!menu.count && <span>{menu.count}</span>}</Link>
+      ) : (
         <div key={menu.name}>
           <button
             type="button"
@@ -100,7 +106,7 @@ function Directory({ home, menus, current, close }: { home?: { label: string; hr
 }
 
 /** The search panel from files/app/panel.tsx (Assistant), fed by a page list and an optional record search. */
-export function FinderPanel({ items, current, ask, searchRecords }: { items: KitItem[]; current?: string; ask?: ReactNode; searchRecords?: (q: string) => Promise<{ kind: string; title: string; sub: string; href: string }[]> }) {
+export function FinderPanel({ title = "Workspace assistant", items, current, ask, searchRecords }: { title?: string; items: KitItem[]; current?: string; ask?: ReactNode; searchRecords?: (q: string) => Promise<{ kind: string; title: string; sub: string; href: string }[]> }) {
   const [query, setQuery] = useState("");
   const [records, setRecords] = useState<{ q: string; failed?: boolean; rows: { kind: string; title: string; sub: string; href: string }[] }>({ q: "", rows: [] });
   const words = query.toLowerCase().trim().split(/\s+/);
@@ -117,7 +123,7 @@ export function FinderPanel({ items, current, ask, searchRecords }: { items: Kit
   const rows = records.q === query.trim() ? records.rows : [];
   return (
     <div className="assistant">
-      <label htmlFor="lookup">Workspace assistant</label>
+      <label htmlFor="lookup">{title}</label>
       {ask}
       <div className="search">
         <Search size={18} aria-hidden />
@@ -286,6 +292,11 @@ export default function Navigation({ brand, home, menus, utilities, current, cur
   function button(m: KitMenu) {
     const expanded = open && menuName === m.name;
     const label = m.label ?? m.name;
+    if (m.href) return (
+      <Link key={m.name} href={m.href} className="trigger" aria-label={m.count ? `${label}, ${m.count} overdue` : label} onPointerEnter={close} aria-current={currentGroup === m.name ? "page" : undefined}>
+        <span className="highlight"><RollLabel label={label} />{!!m.count && <b className="nav-count" aria-hidden>{Math.min(99, m.count)}</b>}</span>
+      </Link>
+    );
     return (
       <button
         key={m.name} className="trigger" type="button" data-menu={m.name} aria-label={label}
@@ -336,7 +347,7 @@ export default function Navigation({ brand, home, menus, utilities, current, cur
       <div className="dropdown" id="navigation-panel" inert={!open} onPointerEnter={() => clearTimeout(timer.current)}>
         <div className="panel" ref={panel}>
           <div ref={body} className="panel-body" key={menuName}>
-            {menuName === "Menu" ? <Directory home={home} menus={[...menus, ...utilities.filter((u) => u.items?.length)]} current={current} close={close} /> : <Section menu={menu} current={current} close={close} />}
+            {menuName === "Menu" ? <Directory home={home} menus={[...menus, ...utilities.filter((u) => u.items?.length)]} current={current} currentGroup={currentGroup} close={close} /> : <Section menu={menu} current={current} close={close} />}
           </div>
         </div>
       </div>

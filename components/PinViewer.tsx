@@ -6,7 +6,9 @@ import {useQuery,useMutation} from "@tanstack/react-query";
 import {ChevronLeft,Eye,EyeOff,MapPin,Maximize,MessageSquare,Minus,Plus,X} from "lucide-react";
 import {api, errMsg, newRequestId} from "@/lib/client/api";
 import {useAccount} from "./Shell";
-import {CommentField,MessageBody} from "./CommentField";
+import {CommentField,linkText,MessageBody} from "./CommentField";
+import {ComposerTools,dropFiles} from "./comments/Composer";
+import {useAttachments} from "./comments/files";
 import {When} from "./ui";
 import {ThreadView} from "./ThreadView";
 import type {Version,Slide,Pin} from "./ReviewTypes";
@@ -41,9 +43,11 @@ export function PinViewer({ version, slide, choose, url, selectedPin, onSelectPi
     setError(null);
   };
 
+  const files = useAttachments(acct.accountId), ready = (!!body.trim() || files.ids.length > 0) && !files.blocked;
   const add = useMutation({
-    mutationFn: () => api<{ id: string }>(`/api/portal/clients/${acct.accountId}/versions/${version.id}/pins`, { method: "POST", json: { requestId: rid.current, slideNo: slide.slide_no, x: draft!.x, y: draft!.y, category, body, mentions } }),
+    mutationFn: () => api<{ id: string }>(`/api/portal/clients/${acct.accountId}/versions/${version.id}/pins`, { method: "POST", json: { requestId: rid.current, slideNo: slide.slide_no, x: draft!.x, y: draft!.y, category, body, mentions, ...(files.ids.length ? {attachments: files.ids} : {}) } }),
     onSuccess: (r) => {
+      files.clear();
       rid.current = newRequestId();
       setDraft(null);
       setBody("");
@@ -55,6 +59,7 @@ export function PinViewer({ version, slide, choose, url, selectedPin, onSelectPi
     onError: (e) => setError(errMsg(e)), // keep the typed text
   });
 
+  const [over,setOver] = useState(false);
   const [hidden,setHidden] = useState(false);
   const [filter,setFilter] = useState("All");
   const [dimensions,setDimensions] = useState<Record<string,number>>({});
@@ -159,11 +164,13 @@ export function PinViewer({ version, slide, choose, url, selectedPin, onSelectPi
               <button className="rv-icon" aria-label="Cancel pin" onClick={()=>select(null)}><X size={18}/></button>
               <h2>New comment</h2>
             </div>
-            <form className="stack rv-history pin-form" onSubmit={e=>{e.preventDefault();if(body.trim()&&!add.isPending)add.mutate();}} aria-label="New pinned comment">
-              <CommentField body={body} change={setBody} mentions={mentions} tag={setMentions} people={people} label="Comment" focus disabled={add.isPending}/>
+            {acct.isAgency && !version.published_at && <p className="small muted" style={{margin:"0 14px 8px"}}>This version isn’t released, so only the agency sees this comment.</p>}
+            <form className="stack rv-history pin-form cm-form" data-over={over||undefined} {...dropFiles(files,setOver)} onSubmit={e=>{e.preventDefault();if(ready&&!add.isPending)add.mutate();}} aria-label="New pinned comment">
+              <CommentField body={body} change={setBody} mentions={mentions} tag={setMentions} people={people} label="Comment" focus optional={files.items.length>0} disabled={add.isPending}/>
+              <ComposerTools files={files} disabled={add.isPending} addLink={(label,href)=>setBody(b=>`${b}${b&&!/\s$/.test(b)?" ":""}${linkText(label,href)} `)}/>
               <div className="spread">
                 <span className="small muted">Slide {slide.slide_no} · V{version.seq}</span>
-                <button className="btn primary" disabled={!body.trim()||add.isPending}>{add.isPending?"Saving…":"Add pin"}</button>
+                <button className="btn primary" disabled={!ready||add.isPending}>{add.isPending?"Saving…":"Add pin"}</button>
               </div>
               <label className="field"><span className="label">About</span>
                 <select className="input" value={category} onChange={e=>setCategory(e.target.value)}>{CATEGORIES.map(([k,l])=><option key={k} value={k}>{l}</option>)}</select>
@@ -182,7 +189,7 @@ export function PinViewer({ version, slide, choose, url, selectedPin, onSelectPi
           </> : active ? <>
             <div className="rv-line rv-panel-head">
               <button className="rv-icon" aria-label="Back to comments" onClick={()=>select(null)}><ChevronLeft size={18}/></button>
-              <h2>Thread #{active.number}</h2>
+              <h2>Thread #{active.number}{active.internal && <span className="badge agency" style={{marginLeft:8}}>Agency only</span>}</h2>
               <button className="rv-resolve" disabled={status.isPending} onClick={()=>status.mutate(active)}>{resolved(active)?"Reopen":"Resolve"}</button>
             </div>
             <div className="rv-history pin-discussion">

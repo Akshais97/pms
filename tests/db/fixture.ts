@@ -10,7 +10,7 @@ export const ist = (s: string) => new Date(`${s}+05:30`);
 export const rid = () => `t-${randomUUID()}`;
 const CAL = { workDays: [1, 2, 3, 4, 5], open: "10:00", close: "18:00", holidays: ["2026-12-25", "2027-01-01"] };
 
-/** An isolated synthetic world: tenant 1 with accounts A, B; tenant 2 with C. */
+/** An isolated synthetic world: tenant 1 with accounts A, B; tenant 2 with C. The brand review step is off here and tested in agency.test.ts. */
 export async function makeWorld() {
   setFakeNow(ist("2026-12-18T12:00:00"));
   const tag = `DBTEST ${randomUUID().slice(0, 8)}`;
@@ -23,7 +23,7 @@ export async function makeWorld() {
     users[key] = { id, tenantId: tenant, email: `${key}@example.com`, displayName: key, side };
   };
   for (const [k, t, s] of [["aContrib", t1, "client"], ["aApprover", t1, "client"], ["aApprover2", t1, "client"], ["pm", t1, "agency"], ["staff", t1, "agency"], ["bClient", t1, "client"], ["cClient", t2, "client"]] as const) await mkUser(k, t, s);
-  const acct = async (tenant: string, name: string) => (await q(`insert into portal.accounts(tenant_id, name, timezone, portal_enabled, settings) values ($1,$2,'Asia/Kolkata',true,$3) returning id`, [tenant, `${tag} ${name}`, JSON.stringify({ calendar: CAL })]))[0].id as string;
+  const acct = async (tenant: string, name: string) => (await q(`insert into portal.accounts(tenant_id, name, timezone, portal_enabled, settings) values ($1,$2,'Asia/Kolkata',true,$3) returning id`, [tenant, `${tag} ${name}`, JSON.stringify({ calendar: CAL, agency: { internalReview: false } })]))[0].id as string;
   const A = await acct(t1, "A"), B = await acct(t1, "B"), C = await acct(t2, "C");
   const mem = (t: string, a: string, u: string, role: string, caps: string[] = []) => q(`insert into portal.memberships(tenant_id, account_id, user_id, role, capabilities) values ($1,$2,$3,$4,$5)`, [t, a, users[u].id, role, caps]);
   await mem(t1, A, "aContrib", "client_contributor");
@@ -51,6 +51,33 @@ export async function dropWorld(w: { t1: string; t2: string }) {
   const t = [w.t1, w.t2];
   const accts = `(select id from portal.accounts where tenant_id = any($1::uuid[]))`;
   for (const s of [
+    // Break references added by 0006 before deleting rows in dependency order.
+    `update portal.projects set source_brief_id = null where tenant_id = any($1::uuid[])`,
+    `update portal.deliverables set schedule_version_id = null where tenant_id = any($1::uuid[])`,
+    `update portal.meeting_items set task_id = null where account_id in ${accts}`,
+    // Tables and references from 0008.
+    `delete from portal.meeting_responses where meeting_id in (select id from portal.meetings where tenant_id = any($1::uuid[]))`,
+    `delete from portal.sent_alerts where tenant_id = any($1::uuid[])`, `delete from portal.work_slots where tenant_id = any($1::uuid[])`,
+    `delete from portal.operator_steps where run_id in (select id from portal.operator_runs where tenant_id = any($1::uuid[]))`, `delete from portal.operator_runs where tenant_id = any($1::uuid[])`,
+    `update portal.tasks set source_message_id = null where tenant_id = any($1::uuid[])`,
+    `update portal.messages set forwarded_from = null where thread_id in (select id from portal.threads where tenant_id = any($1::uuid[]))`,
+    // Tables from 0007, before the rows they point at.
+    `delete from portal.blocker_corrections where blocker_id in (select id from portal.blockers where tenant_id = any($1::uuid[]))`,
+    `update portal.tasks set change_request_id = null where tenant_id = any($1::uuid[])`,
+    `delete from portal.change_quotes where change_id in (select cr.id from portal.change_requests cr join portal.scope_lines sl on sl.id=cr.scope_line_id where sl.tenant_id = any($1::uuid[]))`,
+    `delete from portal.date_changes where tenant_id = any($1::uuid[])`,
+    `delete from portal.internal_reviews where version_id in (select v.id from portal.versions v join portal.deliverables d on d.id=v.deliverable_id where d.tenant_id = any($1::uuid[]))`,
+    `delete from portal.report_drafts where tenant_id = any($1::uuid[])`,
+    `delete from portal.client_notes where tenant_id = any($1::uuid[])`,
+    `delete from portal.client_contacts where tenant_id = any($1::uuid[])`,
+    `delete from portal.client_profiles where tenant_id = any($1::uuid[])`,
+    `delete from portal.absences where tenant_id = any($1::uuid[])`,
+    `delete from portal.agency_settings where tenant_id = any($1::uuid[])`,
+    `delete from portal.agency_log where tenant_id = any($1::uuid[])`,
+    `delete from portal.agency_receipts where actor_id in (select id from portal.users where tenant_id = any($1::uuid[]))`,
+    `delete from portal.qa_runs where tenant_id = any($1::uuid[])`,
+    `delete from portal.report_metrics where tenant_id = any($1::uuid[])`,
+    `update portal.social_reports set replaces_id = null where tenant_id = any($1::uuid[])`,
     `delete from portal.command_receipts where account_id in ${accts}`,
     `delete from portal.outbox where tenant_id = any($1::uuid[])`, `delete from portal.notifications where tenant_id = any($1::uuid[])`, `delete from portal.activity where tenant_id = any($1::uuid[])`,
     `delete from portal.read_cursors where thread_id in (select id from portal.threads where tenant_id = any($1::uuid[]))`,

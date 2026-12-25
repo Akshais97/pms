@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUp, BellPlus } from "lucide-react";
 import { api, errMsg, newRequestId, ApiClientError } from "@/lib/client/api";
 import { useAccount, type InboxData } from "./Shell";
 import { Empty, ErrorState, Loading, When } from "./ui";
+import { isoToZoned, zonedToIso } from "@/lib/shared/zoned";
 
 /** Pending actions in the user's own order. Move up/down is the keyboard alternative to dragging; the order is saved per person. */
 export function ActionQueue({ actions }: { actions: InboxData["actions"] }) {
@@ -61,11 +62,11 @@ export function RemindersTab() {
   const q = useQuery({ queryKey: key, queryFn: () => api<{ reminders: Reminder[] }>(`/api/portal/clients/${acct.accountId}/reminders`) });
   const [form, setForm] = useState(() => {
     const soon = new Date(Date.now() + 3600000);
-    return { title: "", remindAt: new Date(soon.getTime() - soon.getTimezoneOffset() * 60000).toISOString().slice(0, 16) };
+    return { title: "", remindAt: isoToZoned(soon, acct.timezone) };
   });
   const [rid, setRid] = useState(newRequestId);
   const add = useMutation({
-    mutationFn: () => api(`/api/portal/clients/${acct.accountId}/reminders`, { method: "POST", json: { requestId: rid, title: form.title, remindAt: new Date(form.remindAt).toISOString() } }),
+    mutationFn: () => api(`/api/portal/clients/${acct.accountId}/reminders`, { method: "POST", json: { requestId: rid, title: form.title, remindAt: zonedToIso(form.remindAt, acct.timezone) ?? "" } }),
     onSuccess: () => { setRid(newRequestId()); setForm({ ...form, title: "" }); qc.invalidateQueries({ queryKey: key }); },
   });
   const upd = useMutation({
@@ -78,7 +79,7 @@ export function RemindersTab() {
     <div className="stack">
       <form className="card row" style={{ alignItems: "end", flexWrap: "wrap" }} onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
         <label className="field" style={{ flex: 1, minWidth: 220 }}><span className="label">Remind me to</span><input className="input" required maxLength={300} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Send the February paid budget to Sakshi" />{fe.title && <span className="err">{fe.title}</span>}</label>
-        <label className="field"><span className="label">When</span><input className="input" type="datetime-local" required value={form.remindAt} onChange={(e) => setForm({ ...form, remindAt: e.target.value })} />{fe.remindAt && <span className="err">{fe.remindAt}</span>}</label>
+        <label className="field"><span className="label">When ({acct.timezone})</span><input className="input" type="datetime-local" required value={form.remindAt} onChange={(e) => setForm({ ...form, remindAt: e.target.value })} />{fe.remindAt && <span className="err">{fe.remindAt}</span>}</label>
         <button className="btn primary" disabled={add.isPending}><BellPlus size={15} aria-hidden /> Add reminder</button>
         {add.isError && !Object.keys(fe).length && <span className="err" role="alert">{errMsg(add.error)}</span>}
       </form>

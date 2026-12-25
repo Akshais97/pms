@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Temporal } from "@js-temporal/polyfill";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Gantt } from "@/components/gantt/Gantt";
 import { long, workingDays, type Calendar, type Day, type GanttTask, type Moves } from "@/components/gantt/schedule";
 import { useAccount } from "@/components/Shell";
 import { Empty, ErrorState, Loading, PageHead } from "@/components/ui";
-import { api } from "@/lib/client/api";
-import { campaignPlan, DEMO_MONTH, ganttCalendar, localDay, WEEKDAYS } from "@/lib/shared/campaign-plan";
+import { api, ApiClientError, errMsg, newRequestId } from "@/lib/client/api";
+import { campaignPlan, ganttCalendar, localDay, WEEKDAYS } from "@/lib/shared/campaign-plan";
 import type { timeline } from "@/lib/server/services/workspace";
 import "./gantt-page.css";
 
@@ -25,14 +27,24 @@ export default function GanttPage() {
   const base = `/w/${account.accountId}`;
   const prefix = `/api/portal/clients/${account.accountId}`;
   const projectFromUrl = useSearchParams().get("project") ?? "";
-  const [view, setView] = useState<"campaign" | "live">(projectFromUrl ? "live" : "campaign");
-  const [month, setMonth] = useState(DEMO_MONTH);
+  // Live projects by default. The template view is a planning preview for a real upcoming month.
+  const [view, setView] = useState<"campaign" | "live">("live");
+  const [month, setMonth] = useState(() => Temporal.Now.plainDateISO(account.timezone).toPlainYearMonth().add({ months: 2 }).toString());
+  const router = useRouter();
+  const qc = useQueryClient();
+  const rid = useRef(newRequestId());
+  const [createErr, setCreateErr] = useState<{ text: string; existing?: string } | null>(null);
+  const create = useMutation({
+    mutationFn: () => api<{ id: string }>(`${prefix}/projects`, { method: "POST", json: { kind: "campaign", requestId: rid.current, period: month, published: true } }),
+    onSuccess: (r) => { rid.current = newRequestId(); qc.invalidateQueries({ queryKey: ["gantt", account.accountId] }); qc.invalidateQueries({ queryKey: ["projects", account.accountId] }); router.push(`${base}/projects/${r.id}?tab=plan`); },
+    onError: (e) => setCreateErr({ text: errMsg(e), existing: e instanceof ApiClientError ? (e.extra?.projectId as string | undefined) : undefined }),
+  });
   const [project, setProject] = useState(projectFromUrl);
   const query = useQuery({ queryKey: ["gantt", account.accountId], queryFn: () => api<Data>(`${prefix}/timeline`) });
   const rawCalendar = query.data?.calendar ? ganttCalendar(query.data.calendar) : null;
   const calendar = rawCalendar?.workdays.length ? rawCalendar : null;
   const demoCalendar = calendar ?? WEEKDAYS;
-  const demo = campaignPlan(month, demoCalendar);
+  const demo = campaignPlan(month, demoCalendar, query.data?.campaignRules);
   const projectList = [...new Map(query.data?.tasks.map(t => [t.projectId, t.project])).entries()];
   const projectId = projectList.some(([id]) => id === project) ? project : projectList[0]?.[0];
   const toDay = (value: Date | string | null) => value ? localDay(new Date(value).toISOString(), account.timezone) : undefined;
@@ -56,15 +68,17 @@ export default function GanttPage() {
       <Link href={`${base}/timeline`} className="btn sm">Timeline & Blockers</Link>
     </PageHead>
     <div className="tabs gantt-tabs" role="group" aria-label="Schedule view">
-      <button className="tab" aria-pressed={view === "campaign"} onClick={() => setView("campaign")}>Recurring campaign plan</button>
       <button className="tab" aria-pressed={view === "live"} onClick={() => setView("live")}>Live projects</button>
+      <button className="tab" aria-pressed={view === "campaign"} onClick={() => setView("campaign")}>Monthly campaign template</button>
     </div>
     {view === "campaign" ? query.isLoading ? <Loading /> : <div className="stack" style={{ marginTop: 16 }}>
       <div className="spread">
         <label className="field"><span className="label">Campaign month</span><input className="input" type="month" min="2020-01" max="2099-12" value={month}
-          onChange={e => { if (/^(20[2-9]\d)-(0[1-9]|1[0-2])$/.test(e.target.value)) setMonth(e.target.value); }} /></label>
-        <span className="small muted">{calendar ? "Uses the account working calendar." : "Uses a Monday-to-Friday calendar."}</span>
+          onChange={e => { if (/^(20[2-9]\d)-(0[1-9]|1[0-2])$/.test(e.target.value)) { setMonth(e.target.value); setCreateErr(null); rid.current = newRequestId(); } }} /></label>
+        <span className="small muted">{calendar ? "Uses the account working calendar." : "Uses a Monday-to-Friday calendar."} A preview: nothing is saved until a project is created.</span>
+        {account.isPM && <button className="btn primary" disabled={create.isPending} onClick={() => create.mutate()}>{create.isPending ? "Creating…" : "Create this month's campaign"}</button>}
       </div>
+      {createErr && <div className="alert error" role="alert">{createErr.text} {createErr.existing && <Link href={`${base}/projects/${createErr.existing}?tab=plan`}>Open it</Link>}</div>}
       <Sandbox key={`${month}:${JSON.stringify(demoCalendar)}`} tasks={demo.steps} calendar={demoCalendar} today={demo.steps[0].start} demo />
       <section className="card stack" aria-labelledby="campaign-deadlines">
         <h2 id="campaign-deadlines">Campaign milestones</h2>
@@ -86,7 +100,8 @@ export default function GanttPage() {
         {projectList.map(([id, title]) => <option key={id} value={id}>{title}</option>)}
       </select></label>}
       {calendar && liveTasks.length > 0 && query.data && <Sandbox key={projectId} tasks={liveTasks} calendar={calendar} today={localDay(query.data.asOf, account.timezone)} />}
-      {calendar && !liveTasks.length && <Empty>No forecast or actual dates for this project yet.</Empty>}
+      {calendar && !liveTasks.length && <Empty>{projectList.length ? "No forecast or actual dates for this project yet." : "No projects with scheduled tasks yet."}</Empty>}
+      {liveTasks.length > 0 && <p className="small muted">Dragging is a what-if preview only. Saved dates change in the project&apos;s Plan tab{account.isAgency ? "" : " by your agency"} or through a date proposal.</p>}
     </div>}
   </>;
 }

@@ -12,6 +12,8 @@ export const metadata = { title: "Choose an account" };
 export default async function Select() {
   const user = await optionalUser();
   if (!user) redirect("/?expired=1");
+  // The agency works across clients, so it starts on its own list instead of choosing one.
+  if (user.side === "agency") redirect("/agency/today");
   const accounts = await listAccountChoices(user);
   if (accounts.length === 1) redirect(`/w/${accounts[0].id}/overview`);
   // Remembered on this device (preference cookie): offered first, never chosen silently.

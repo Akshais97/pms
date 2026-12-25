@@ -6,6 +6,7 @@ import { Download, Folder, FolderOpen, Upload } from "lucide-react";
 import { api, errMsg, uploadFile } from "@/lib/client/api";
 import { useAccount } from "@/components/Shell";
 import { Empty, ErrorState, Loading, PageHead, Success, When } from "@/components/ui";
+import { BrandHub } from "@/components/BrandHub";
 
 type F = { id: string; filename: string; mime: string; bytes: number; purpose: string; created_at: string; owner: string };
 
@@ -16,7 +17,7 @@ export default function FilesPage() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [purpose, setPurpose] = useState<"reference" | "brand">("reference");
-  const folders = { version: "Shared creative", brand: "Brand guidelines", reference: "References", brief: "Brief attachments" };
+  const folders = { version: "Shared creative", brand: "Brand guidelines", reference: "References", brief: "Brief attachments", comment: "From comments" };
   const params = useSearchParams();
   const folder = params.get("folder") ?? "";
   const filter = Object.hasOwn(folders, folder) ? folder : "";
@@ -46,6 +47,7 @@ export default function FilesPage() {
   return (
     <>
       <PageHead eyebrow="Resources" title="Files & Brand Hub" />
+      <div style={{ marginBottom: 16 }}><BrandHub /></div>
       <div className="card stack" style={{ marginBottom: 16 }}>
         <div className="row" style={{ alignItems: "end" }}>
           <label className="field"><span className="label">Type</span>
@@ -90,7 +92,7 @@ export default function FilesPage() {
               {rows.map((f) => (
                 <tr key={f.id}>
                   <td><strong style={{overflowWrap:"anywhere"}}>{f.filename}</strong><div className="small muted">{f.owner} · {(f.bytes / 1024).toFixed(0)} KB</div></td>
-                  <td><span className="badge">{f.purpose}</span></td>
+                  <td><span className="badge">{f.purpose === "comment" ? "from a comment" : f.purpose}</span></td>
                   <td><When at={f.created_at} tz={acct.timezone} /></td>
                   <td><a className="btn sm" href={`/api/portal/clients/${acct.accountId}/files/${f.id}/download`}><Download size={14} aria-hidden /> Download</a></td>
                 </tr>

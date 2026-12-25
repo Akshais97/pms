@@ -66,6 +66,8 @@ export async function setPasswordWithSession(accessToken: string, password: stri
 export async function sendResetLink(email: string, origin: string) {
   const u = await one<{ id: string }>(`select id from portal.users where lower(email)=lower($1) and active and not is_synthetic`, [email]);
   if (!u) return;
+  // Local and live tests turn off Supabase's own email; the link itself is still issued and tested.
+  if (process.env.PORTAL_SUPABASE_AUTH_MAIL === "off") return;
   const { error } = await supabaseAdmin().auth.resetPasswordForEmail(email, { redirectTo: `${origin}/set-password` });
   if (error) console.error("[auth] reset email not sent:", error.status ?? "", error.code ?? "");
 }

@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pending implementations | Client portal</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --page: #f3f1ee;
+  --paper: #fffefa;
+  --text: #242222;
+  --muted: #656060;
+  --line: #dfdad4;
+  --accent: #98214e;
+  --header: #f6efe9;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --page: #161414; --paper: #201d1d; --text: #f5eeee; --muted: #c6bcbc;
+    --line: #484040; --accent: #ff9bbd; --header: #312827; }
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font: 1rem/1.6 system-ui, sans-serif; }
+main {
+  width: min(100% - 2rem, 68rem);
+  margin: clamp(.75rem, 4vw, 3rem) auto;
+  padding: clamp(1rem, 5vw, 3.5rem);
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  background: var(--paper);
+}
+h1, h2 { line-height: 1.15; letter-spacing: -.025em; }
+h1 { font-family: Georgia, serif; font-size: clamp(2.125rem, 5vw, 3.75rem); font-weight: 500; margin: 0; }
+h2 { font-size: clamp(1.3rem, 2.6vw, 1.7rem); margin: 2.6rem 0 1rem; scroll-margin-top: 1.5rem; }
+h1 + p { max-width: 67ch; color: var(--muted); margin: 1rem 0 1.5rem; }
+a { color: var(--accent); text-underline-offset: .2em; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+nav { padding: 1rem 1.25rem; background: var(--header); border: 1px solid var(--line); border-radius: .5rem; }
+nav h2 { margin: 0 0 .5rem; font-size: 1rem; }
+nav ul { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; list-style: none; padding: 0; margin: 0; }
+.inventory { width: 100%; border-collapse: collapse; font-size: .925rem; }
+.inventory th, .inventory td { border: 1px solid var(--line); padding: .75rem 1rem; vertical-align: top; text-align: left; }
+.inventory th { background: var(--header); }
+.inventory td:first-child { width: 25%; font-weight: 650; }
+.inventory td { overflow-wrap: anywhere; }
+ol, ul { padding-inline-start: 1.4rem; }
+li + li { margin-top: .3rem; }
+nav li + li { margin-top: 0; }
+@media (max-width: 540px) {
+  main { width: calc(100% - 1rem); }
+  nav ul { display: grid; gap: .35rem; }
+  .inventory :is(th, td) { padding: .6rem; }
+  .inventory td:first-child { width: 31%; }
+}
+@media print {
+  :root { --page: #fff; --paper: #fff; --text: #141414; --muted: #444; --line: #ccc; --accent: #671638; --header: #f2f2f2; }
+  main { width: auto; border: none; margin: 0; padding: 0; }
+  nav { display: none; }
+  h2 { break-after: avoid; }
+  .inventory tr { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<main>
+<h1 id="pending-implementations">Pending implementations</h1>
+<p>This inventory covers demo data, partially implemented workflows, and production dependencies found in the client portal. It distinguishes code that already exists from work still needed and records the checks performed during the audit.</p><nav aria-label="Contents"><h2>On this page</h2><ul><li><a href="#1-report-uploads-extraction-and-publishing">1. Report uploads, extraction, and publishing</a></li><li><a href="#2-demo-and-preview-features">2. Demo and preview features</a></li><li><a href="#3-working-features-with-missing-steps">3. Working features with missing steps</a></li><li><a href="#suggested-build-order">Suggested build order</a></li><li><a href="#verification">Verification</a></li></ul></nav>
+<h2 id="1-report-uploads-extraction-and-publishing">1. Report uploads, extraction, and publishing</h2>
+<p><strong>Social Media Report already extracts metrics from supported PDFs.</strong> Running the parser locally on the private September report identified September 1–30, 2026, returned 9 Instagram and 8 Facebook metric entries, and found 6 featured creatives. The individual values were not independently checked against the PDF.</p>
+<table class="inventory">
+<thead>
+<tr>
+<th>Area</th>
+<th>Current behavior and remaining work</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Social PDF extraction</td>
+<td>The upload flow stores a private source PDF, extracts recognised metrics and page references, and saves the analysis. Text-based PDFs are supported up to 20 MB and 60 pages. The parser relies on known labels and their positions. Test additional layouts and flag ambiguous or incomplete extraction. Add OCR if scanned reports are in scope. <a href="lib/server/services/social-pdf.ts">Parser</a></td>
+</tr>
+<tr>
+<td>Review and publishing</td>
+<td><strong>Analyse and share</strong> publishes immediately. Workspace members can publish analysis from a PDF they uploaded, including client members. Add draft, correction, approval, replacement, and unpublish controls with appropriate roles. The optional AI call only orders dashboard sections. <a href="lib/server/services/social-reports.ts">Social report service</a></td>
+</tr>
+<tr>
+<td>September sample</td>
+<td>The account-specific sample is read from a private file and can appear before the report storage migration is applied. Verify migration and private storage on the deployment, and upload the report through the normal library workflow when it should become a workspace record. <a href="db/migrations/0004_social_reports.sql">Migration</a></td>
+</tr>
+<tr>
+<td>Published reports</td>
+<td>The agency enters headline figures manually and can attach a PDF. This workflow does not call the social parser or populate charts from the attachment. Connect extraction to a reviewable report draft. <a href="components/PublishedReports.tsx">Publishing form</a></td>
+</tr>
+<tr>
+<td>Published report date</td>
+<td>The form defaults <strong>Data as of</strong> to today and submits 23:59 UTC. The server rejects future timestamps, so the default can fail. Align the date input with the server's freshness validation. <a href="components/PublishedReports.tsx">Form</a> and <a href="lib/server/services/collab.ts">publishing service</a></td>
+</tr>
+<tr>
+<td>Client access to published report PDFs</td>
+<td>The published report attachment links to a file handler that checks published creative versions and submitted briefs but omits published report attachments. Add the report association to the access check so clients can download PDFs attached to reports they can see. <a href="lib/server/services/files.ts">Download checks</a></td>
+</tr>
+<tr>
+<td>Channel performance and exports</td>
+<td>Collaboration metrics and their exports query portal records. The main <strong>Channel performance</strong> panel is hardcoded to “Not connected.” Social metrics remain on the Social Media Report page. A shared performance dataset, source integrations, cross-month comparisons, and performance exports are missing. <a href="app/w/%5BclientId%5D/reports/page.tsx">Reporting page</a> and <a href="lib/server/services/reports.ts">CSV export</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="2-demo-and-preview-features">2. Demo and preview features</h2>
+<table class="inventory">
+<thead>
+<tr>
+<th>Feature</th>
+<th>Current behavior and remaining work</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Scope of Work counts</td>
+<td>The configured account displays sample deliveries in place of the actual ledger. February's <strong>24 of 28</strong> is calculated for the preview. The table and charts use the same preview, while the assistant reads the actual ledger and can give different numbers. Clients can already request additional work, and quoting and decisions use persisted records. Add agency controls to maintain monthly scope and record deliveries through the existing delivery API. <a href="components/scope/ScopeSummary.tsx">Scope display</a> and <a href="lib/server/services/scope.ts">scope service</a></td>
+</tr>
+<tr>
+<td>Approval Studio version history</td>
+<td>Selected one-image deliverables show a second entry titled <strong>Approved Version</strong> that reuses the V1 artwork. The extra entry and sample comments are display-only. Real uploads, QA, publication, feedback, and decisions already exist. Replace preview history with published versions, real comments, and decision receipts as they become available. <a href="app/w/%5BclientId%5D/approvals/%5BdeliverableId%5D/page.tsx">Approval viewer</a> and <a href="lib/server/services/reviews.ts">review service</a></td>
+</tr>
+<tr>
+<td>Recurring campaign Gantt</td>
+<td>The default view calculates an eight-step template with a March 2027 starting month. <strong>Live projects</strong> reads saved work. Dragging in either view is intentionally a what-if preview. Add a workflow to create a real monthly project from the template, including tasks, owners, dependencies, and deadlines. <a href="app/w/%5BclientId%5D/gantt/page.tsx">Gantt page</a> and <a href="lib/shared/campaign-plan.ts">campaign template</a></td>
+</tr>
+<tr>
+<td>Landing-page chart</td>
+<td>The public showcase illustrates reporting with fixed campaign figures. It has no workspace data source. <a href="components/kit/charts.tsx">Showcase chart</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="3-working-features-with-missing-steps">3. Working features with missing steps</h2>
+<table class="inventory">
+<thead>
+<tr>
+<th>Area</th>
+<th>Current behavior and remaining work</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Projects, tasks, and ERP integration</td>
+<td>The portal uses its own schema. Existing project and task records power the views. There is no ERP sync or complete agency workflow to create projects and tasks, assign owners, edit dependencies, record task completion, or reorder project tasks. The Inbox already supports personal ordering. <a href="README.md">Portal architecture</a> and <a href="app/api/portal/clients/%5BclientId%5D/projects/route.ts">projects API</a></td>
+</tr>
+<tr>
+<td>Briefs and requests</td>
+<td>Drafts, attachments, submission, agency review, and clarification are persisted. Creating a brief requires an existing project. Add the handoff from an accepted brief or one-off request to a new project and assigned production tasks. <a href="lib/server/services/briefs.ts">Brief service</a></td>
+</tr>
+<tr>
+<td>Campaign Calendar</td>
+<td>Scheduling saves a proposed time and channel. It does not publish to social platforms or confirm that content went live. Campaign names and creative notes display when populated, but the forms do not manage them. Campaign planning and filters for campaign, channel, format, and approval state are missing. Use the account timezone for editing as well as display so dates stay consistent across browsers. <a href="app/w/%5BclientId%5D/campaigns/page.tsx">Campaign Calendar</a> and <a href="lib/server/services/collab.ts">scheduling service</a></td>
+</tr>
+<tr>
+<td>Meetings and Overall Calendar</td>
+<td>Meetings, decisions, assigned follow-ups, and Inbox entries are persisted. Follow-ups remain meeting items rather than project tasks. Overall Calendar queries task, brief, and review deadlines, leaving out meeting dates and follow-up due dates. External calendar sync and automatic conferencing links are missing. <a href="lib/server/services/collab.ts">Meeting service</a> and <a href="lib/server/services/workspace.ts">calendar query</a></td>
+</tr>
+<tr>
+<td>Files &amp; Brand Hub</td>
+<td>Uploads and authorised downloads work. Folder views group files by a fixed set of purposes. Custom folders, a way to share standalone brand assets, and asset revision history are missing. Agency-uploaded brand files do not automatically appear in the client's library. File verification checks type, size, and hash. The pilot has no malware scanner. <a href="app/w/%5BclientId%5D/files/page.tsx">Files page</a> and <a href="lib/server/services/files.ts">file service</a></td>
+</tr>
+<tr>
+<td>Creative QA</td>
+<td>Measurements and saved manual sign-off work. Reviewers supply or select copy, offer terms, dimensions, colours, and references. QA does not automatically pull approved brief and brand rules or extract text from artwork. Logo comparison is an optional configured model call. <a href="components/quality/VersionQuality.tsx">QA form</a> and <a href="lib/server/services/quality-logo.ts">logo comparison</a></td>
+</tr>
+<tr>
+<td>Assistant and daily briefing</td>
+<td>The assistant has real read-only tools and falls back to the action queue. The tools cannot read uploaded social reports or use the exact project and date filters from Reporting &amp; Analytics. The daily briefing is calculated when fetched. <a href="lib/server/services/assistant.ts">Assistant service</a></td>
+</tr>
+<tr>
+<td>Google sign-in and SSO</td>
+<td>The Google button displays an unavailable message. Google OAuth and SSO are missing. Email/password and password recovery are implemented separately. <a href="components/Landing.tsx">Sign-in UI</a></td>
+</tr>
+<tr>
+<td>Scheduled jobs and email</td>
+<td>The worker, retries, reminders, and overdue sweep exist. The checked-in Vercel cron runs daily, with extra execution triggered by traffic. This alone cannot guarantee timely reminders during quiet periods. Verify the active schedule, SMTP delivery, and password reset delivery on the deployment. Without SMTP credentials, the Vercel worker holds mail in the outbox. <a href="vercel.json">Cron configuration</a> and <a href="lib/server/services/jobs.ts">job service</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="suggested-build-order">Suggested build order</h2>
+<ol>
+<li>Connect PDF extraction to an agency review-and-publish workflow. Fix report freshness validation and client attachment access.</li>
+<li>Add agency controls for maintaining monthly scope and recording actual deliveries. Use those records across the scope screen and assistant.</li>
+<li>Create real monthly projects and tasks from the recurring campaign template. Connect accepted brief handoff, calendar entries, and reminders to those records.</li>
+</ol>
+<h2 id="verification">Verification</h2>
+<ul>
+<li>All 56 unit tests passed during the audit.</li>
+<li>The private September PDF ran through the parser locally. Individual metrics were not independently checked against the source.</li>
+<li>An existing browser test covers synthetic PDF upload, metric rendering, and denial of cross-account access to the source. The browser and database suites were not rerun during the audit. <a href="tests/e2e/kit.spec.ts">Report upload browser test</a></li>
+<li>Signed-in production upload, storage configuration, scheduled job delivery, SMTP, and password recovery were not verified during this audit.</li>
+</ul>
+</main>
+</body>
+</html>

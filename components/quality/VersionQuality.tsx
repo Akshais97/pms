@@ -6,6 +6,7 @@ import { api, newRequestId } from "@/lib/client/api";
 import { useAccount } from "@/components/Shell";
 import type { Version } from "@/components/ReviewTypes";
 import { QualityCheck, type SignInput } from "./QualityCheck";
+import { AutoChecks } from "./AutoChecks";
 import type { SignOff } from "./QualityCheck";
 import type { Finding } from "./checks";
 
@@ -82,6 +83,7 @@ export function VersionQuality({ title, version, onSigned }: { title: string; ve
 
   return <section className="stack" aria-label={`Quality Check for V${version.seq}`}>
     <h3>Quality Check for V{version.seq}</h3>
+    {account.isAgency && <AutoChecks versionId={version.id} />}
     {!signed && <details className="card flat">
       <summary>Approved specifications and references</summary>
       <div className="grid cols-2" style={{ marginTop: 12 }}>

@@ -4,6 +4,7 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { Client } from "pg";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { sslFor } from "../lib/devdb/migrations";
 
 /**
  * Synthetic pilot fixture (TRD §10): accounts A and B in one tenant, C in a second tenant.
@@ -27,7 +28,8 @@ const ist = (s: string) => `${s}+05:30`;
 async function main() {
   const remove = process.argv.includes("--remove");
   const sb = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
-  const db = new Client({ connectionString: process.env.DIRECT_URL || process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 15000 });
+  const url = process.env.DIRECT_URL || process.env.DATABASE_URL!;
+  const db = new Client({ connectionString: url, ssl: sslFor(url), connectionTimeoutMillis: 15000 });
   await db.connect();
   try {
     await wipe(db);
@@ -72,7 +74,7 @@ async function main() {
     await member(t1, A, ids.aContributor, "client_contributor");
     await member(t1, A, ids.aApprover, "client_approver", ["approve_creative", "approve_commercial"]);
     await member(t1, A, ids.pm, "agency_pm");
-    await member(t1, A, ids.staff, "agency_member");
+    await member(t1, A, ids.staff, "agency_member", ["brand_manager"]);
     await member(t1, B, ids.bClient, "client_approver", ["approve_creative"]);
     await member(t1, B, ids.pm, "agency_pm");
     await member(t2, C, ids.cClient, "client_approver", ["approve_creative"]);
@@ -139,6 +141,27 @@ async function wipe(db: Client) {
   await db.query("begin");
   const accts = `(select id from portal.accounts where tenant_id = any($1::uuid[]))`;
   const stmts = [
+    // Break references added by 0006 before deleting rows in dependency order.
+    `update portal.projects set source_brief_id = null where tenant_id = any($1::uuid[])`,
+    `update portal.deliverables set schedule_version_id = null where tenant_id = any($1::uuid[])`,
+    `update portal.meeting_items set task_id = null where account_id in ${accts}`,
+    // Tables from 0007, before the rows they point at.
+    `delete from portal.blocker_corrections where blocker_id in (select id from portal.blockers where tenant_id = any($1::uuid[]))`,
+    `update portal.tasks set change_request_id = null where tenant_id = any($1::uuid[])`,
+    `delete from portal.change_quotes where change_id in (select cr.id from portal.change_requests cr join portal.scope_lines sl on sl.id=cr.scope_line_id where sl.tenant_id = any($1::uuid[]))`,
+    `delete from portal.date_changes where tenant_id = any($1::uuid[])`,
+    `delete from portal.internal_reviews where version_id in (select v.id from portal.versions v join portal.deliverables d on d.id=v.deliverable_id where d.tenant_id = any($1::uuid[]))`,
+    `delete from portal.report_drafts where tenant_id = any($1::uuid[])`,
+    `delete from portal.client_notes where tenant_id = any($1::uuid[])`,
+    `delete from portal.client_contacts where tenant_id = any($1::uuid[])`,
+    `delete from portal.client_profiles where tenant_id = any($1::uuid[])`,
+    `delete from portal.absences where tenant_id = any($1::uuid[])`,
+    `delete from portal.agency_settings where tenant_id = any($1::uuid[])`,
+    `delete from portal.agency_log where tenant_id = any($1::uuid[])`,
+    `delete from portal.agency_receipts where actor_id in (select id from portal.users where tenant_id = any($1::uuid[]))`,
+    `delete from portal.qa_runs where tenant_id = any($1::uuid[])`,
+    `delete from portal.report_metrics where tenant_id = any($1::uuid[])`,
+    `update portal.social_reports set replaces_id = null where tenant_id = any($1::uuid[])`,
     `delete from portal.command_receipts where account_id in ${accts}`,
     `delete from portal.outbox where tenant_id = any($1::uuid[])`,
     `delete from portal.notifications where tenant_id = any($1::uuid[])`,

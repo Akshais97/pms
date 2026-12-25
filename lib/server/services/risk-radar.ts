@@ -37,7 +37,7 @@ export async function riskRadar(ctx: AccessCtx) {
     today: day(dates.asOf), calendar,
     inputs: dates.blockers.flatMap(blocker => blocker.resolved_at ? [] : [{
       id: String(blocker.id), title: String(blocker.cause), from: owner(String(blocker.side)), due: day(blocker.due_at),
-      holdsUp: pending.filter(t => t.dependsOn.includes(blocker.task_id)).map(t => t.title),
+      holdsUp: pending.filter(t => blocker.task_id !== null && t.dependsOn.includes(blocker.task_id)).map(t => t.title),
       href: `${base}/timeline?project=${blocker.project_id}#blockers`,
     }]),
     targets: rollouts.flatMap(rollout => {

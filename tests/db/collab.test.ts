@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { q } from "@/lib/server/db";
 import { setFakeNow } from "@/lib/server/clock";
 import { ApiError } from "@/lib/server/errors";
-import { pendingActions } from "@/lib/server/services/workspace";
+import { overview, pendingActions, timeline } from "@/lib/server/services/workspace";
 import { addMeetingItem, completeMeetingItem, createMeeting, createReminder, decideDate, fireReminders, listMeetings, listPublishedReports, openDateProposals, proposeDate, publishReport, raiseBlocker, resolveBlocker, search, setPref, campaignCalendar, schedulePublish } from "@/lib/server/services/collab";
 import { createDeliverable } from "@/lib/server/services/reviews";
 import { closePool, dropWorld, ist, makeWorld, rid } from "./fixture";
@@ -28,6 +28,32 @@ afterAll(async () => {
 });
 
 describe("blockers", () => {
+  it("links clients to the exact shared blocker and excludes blockers on private tasks", async () => {
+    const pm = await w.ctx("pm", w.A);
+    const client = await w.ctx("aContrib", w.A);
+    const tasks = await q<{ id: string; shared: boolean }>("select id, shared from portal.tasks where project_id=$1", [w.pA]);
+    async function raise(shared: boolean) {
+      return raiseBlocker(pm, {
+        requestId: rid(), projectId: w.pA, taskId: tasks.find(task => task.shared === shared)!.id,
+        side: "client", cause: shared ? "Awaiting images" : "Internal checklist",
+        nextAction: "Review the input", dueAt: ist("2027-01-15T12:00:00").toISOString(),
+      });
+    }
+    const shared = await raise(true);
+    const privateBlocker = await raise(false);
+    const link = `/w/${w.A}/timeline?project=${w.pA}&blocker=${shared.id}#blocker-${shared.id}`;
+    const summary = await overview(client);
+    expect(summary.blockers).toEqual([expect.objectContaining({ id: shared.id, link })]);
+    expect(summary.projects.find(p => p.id === w.pA)?.open_blockers).toBe(1);
+    expect(summary.actions.find(a => a.id === shared.id)?.link).toBe(link);
+    expect(summary.actions.some(a => a.id === privateBlocker.id)).toBe(false);
+    expect((await timeline(client, w.pA, privateBlocker.id)).blockers.map(b => b.id)).toEqual([shared.id]);
+    expect((await timeline(pm, w.pA, privateBlocker.id)).blockers[0].id).toBe(privateBlocker.id);
+    await resolveBlocker(pm, privateBlocker.id, { requestId: rid(), resolution: "Reviewed privately" });
+    await resolveBlocker(pm, shared.id, { requestId: rid(), resolution: "Images received" });
+    expect((await overview(client)).blockers).toEqual([]);
+  });
+
   it("a raised blocker emails the PM and every client user, and the client resolves its own", async () => {
     const pm = await w.ctx("pm", w.A);
     const b = await raiseBlocker(pm, { requestId: rid(), projectId: w.pA, side: "client", cause: "Waiting for product photos", nextAction: "Send photos", dueAt: ist("2026-12-21T12:00:00").toISOString() });

@@ -28,7 +28,7 @@ export default function BriefsPage() {
   const [err, setErr] = useState<string | null>(null);
   const [requestId] = useState(newRequestId);
   const create = useMutation({
-    mutationFn: () => api<{ id: string }>(`/api/portal/clients/${acct.accountId}/briefs`, { method: "POST", json: { requestId, projectId, kind: "one_off", title } }),
+    mutationFn: () => api<{ id: string }>(`/api/portal/clients/${acct.accountId}/briefs`, { method: "POST", json: { requestId, projectId: projectId || undefined, kind: "one_off", title } }),
     onSuccess: (r) => router.push(`/w/${acct.accountId}/briefs/${r.id}`),
     onError: (e) => setErr(errMsg(e)),
   });
@@ -42,8 +42,8 @@ export default function BriefsPage() {
         <form className="card stack" style={{ marginBottom: 16 }} onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
           <div className="grid cols-2">
             <label className="field"><span className="label">Project</span>
-              <select className="input" required value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-                <option value="">Choose a project</option>
+              <select className="input" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+                <option value="">New work (the agency sets up the project)</option>
                 {projects.data?.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </label>
@@ -65,7 +65,7 @@ export default function BriefsPage() {
               {q.data.items.map((b) => (
                 <tr key={b.id}>
                   <td><Link href={`/w/${acct.accountId}/briefs/${b.id}`}><strong>{b.title}</strong></Link><div className="small muted">{b.kind === "monthly" ? "Monthly campaign" : "One-off request"}</div></td>
-                  <td>{b.project_name}</td>
+                  <td>{b.project_name ?? <span className="muted">Not yet assigned</span>}</td>
                   <td><span className={`badge ${b.status === "accepted" ? "green" : b.status === "clarification_requested" ? "warn" : ""}`}>{BRIEF_STATUS_LABEL[b.status]}</span></td>
                   <td><When at={b.due_at} tz={acct.timezone} /></td>
                   <td><When at={b.first_receipt_at} tz={acct.timezone} /></td>

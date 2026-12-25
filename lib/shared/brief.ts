@@ -84,6 +84,8 @@ export const BRIEF_STATUS_LABEL: Record<string, string> = {
   submitted: "Submitted",
   clarification_requested: "Clarification requested",
   accepted: "Accepted",
+  declined: "Declined",
+  cancelled: "Cancelled",
 };
 
 export function assessBrief(kind: "monthly" | "one_off", f: MonthlyFields | OneOffFields) {

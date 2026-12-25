@@ -1,5 +1,5 @@
 import "server-only";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient, isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
 import { cookies } from "next/headers";
 import type { NextRequest, NextResponse } from "next/server";
@@ -37,6 +37,29 @@ function authClient(): SupabaseClient {
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
+/**
+ * The sign-in service gets a second try. If it still doesn't answer, that is said as it is: a short outage must not
+ * read as a wrong password, and must not end the session of someone who is working.
+ */
+async function answered<T extends { error: unknown }>(ask: () => Promise<T>, again = true): Promise<T> {
+  const away = (e: unknown) => isAuthRetryableFetchError(e) || Number((e as { status?: number } | null)?.status ?? 0) >= 500;
+  const unavailable = () => new ApiError(503, "auth_unavailable", "Sign-in isn't answering right now. Nothing is lost. Try again in a moment.");
+  // Nobody waits longer than this, whatever the library is still trying.
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<never>((_, no) => { timer = setTimeout(() => no(unavailable()), Number(process.env.PORTAL_AUTH_WAIT_MS ?? 8000)); });
+  const inTime = () => Promise.race([ask(), limit]);
+  try {
+    let r = await inTime();
+    if (again && away(r.error)) { await new Promise((next) => setTimeout(next, 300)); r = await inTime(); }
+    if (away(r.error)) throw unavailable();
+    return check(r);
+  } finally { clearTimeout(timer); }
+}
+function check<T extends { error: unknown }>(r: T): T {
+  if ((r.error as { status?: number } | null)?.status === 429) throw new ApiError(429, "rate_limited", "Too many attempts. Wait a minute and try again.");
+  return r;
+}
+
 // Short cache of verified tokens. Membership and active status are re-read from the DB on every request.
 const verified = new Map<string, { uid: string; until: number }>();
 const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -45,7 +68,7 @@ async function verifyAccessToken(token: string): Promise<string | null> {
   const k = hashToken(token);
   const hit = verified.get(k);
   if (hit && hit.until > Date.now()) return hit.uid;
-  const { data, error } = await supabaseAdmin().auth.getUser(token);
+  const { data, error } = await answered(() => supabaseAdmin().auth.getUser(token));
   if (error || !data.user) return null;
   // Respect token expiry even when cached.
   const exp = decodeExp(token);
@@ -83,22 +106,24 @@ export async function requireUser(): Promise<SessionUser> {
   return user;
 }
 
+/** Nobody signed in gives null. A server that can't answer is an error, not a signed-out person. */
 export async function optionalUser(): Promise<SessionUser | null> {
   try {
     return await requireUser();
-  } catch {
-    return null;
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 401 || e.status === 403)) return null;
+    throw e;
   }
 }
 
 export async function passwordSignIn(email: string, password: string) {
-  const { data, error } = await authClient().auth.signInWithPassword({ email, password });
+  const { data, error } = await answered(() => authClient().auth.signInWithPassword({ email, password }));
   if (error || !data.session) return null;
   return { access: data.session.access_token, refresh: data.session.refresh_token, expiresIn: data.session.expires_in, uid: data.user.id };
 }
 
 export async function refreshSession(refreshToken: string) {
-  const { data, error } = await authClient().auth.refreshSession({ refresh_token: refreshToken });
+  const { data, error } = await answered(() => authClient().auth.refreshSession({ refresh_token: refreshToken }), false); // The library already retries this one.
   if (error || !data.session) return null;
   return { access: data.session.access_token, refresh: data.session.refresh_token, expiresIn: data.session.expires_in };
 }

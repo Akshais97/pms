@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/client/api";
 import { useAccount } from "@/components/Shell";
 import { Empty, ErrorState, Loading, PageHead } from "@/components/ui";
+import { NewProject } from "@/components/planning/NewProject";
 
 export default function ProjectsPage() {
   const acct = useAccount();
@@ -11,6 +12,7 @@ export default function ProjectsPage() {
   return (
     <>
       <PageHead eyebrow="Projects" title="My Projects & Tasks" />
+      {acct.isPM && <div style={{ marginBottom: 16 }}><NewProject /></div>}
       {q.isLoading && <Loading />}
       {q.isError && <ErrorState error={q.error} onRetry={() => q.refetch()} />}
       {q.data?.items.length === 0 && <Empty>No shared projects yet.</Empty>}

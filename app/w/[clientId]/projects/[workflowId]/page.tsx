@@ -1,30 +1,43 @@
 "use client";
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
+import { inPage } from "@/lib/client/in-page";
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/client/api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, errMsg, newRequestId } from "@/lib/client/api";
 import { useAccount } from "@/components/Shell";
 import { Empty, ErrorState, Loading, PageHead, SideBadge, STAGE_LABEL, VERSION_LABEL, When } from "@/components/ui";
 import { ThreadView } from "@/components/ThreadView";
+import { ProjectPlanner } from "@/components/planning/ProjectPlanner";
 
-type Task = { id: string; title: string; body: string; workstream: string; side: string; stage: string; shared: boolean; owner_label: string | null; owner_name: string | null; original_due: string | null; agreed_due: string | null; actual_at: string | null; depends_on: string[] };
+type Task = { id: string; title: string; body: string; workstream: string; side: string; stage: string; shared: boolean; owner_label: string | null; owner_name: string | null; original_due: string | null; agreed_due: string | null; actual_at: string | null; depends_on: string[]; can_finish: boolean };
 type Detail = { project: { id: string; name: string }; tasks: Task[]; deliverables: { id: string; title: string; category: string; seq: number | null; status: string | null }[]; briefs: { id: string; title: string; status: string; due_at: string | null }[]; activity: { id: string; summary: string; created_at: string; actor: string | null }[]; threads: { id: string; title: string; anchor_kind: string; unread: number }[] };
-const TABS = ["tasks", "deliverables", "activity", "chat"] as const;
+const TABS = ["tasks", "plan", "deliverables", "activity", "chat"] as const;
 const STAGES = ["planned", "in_progress", "awaiting_client", "in_review", "complete"];
+
+/** A client finishes their own input here. Briefs and approvals finish by themselves, so they never show this. */
+function Finish({ t }: { t: Task }) {
+  const acct = useAccount();
+  const qc = useQueryClient();
+  const done = t.stage === "complete";
+  const save = useMutation({
+    mutationFn: () => api(`/api/portal/clients/${acct.accountId}/tasks/${t.id}/done`, { method: "POST", json: { requestId: newRequestId(), done: !done } }),
+    onSuccess: () => { for (const k of ["project", "inbox", "overview", "timeline"]) qc.invalidateQueries({ queryKey: [k, acct.accountId] }); },
+  });
+  return <div className="row" style={{ marginTop: 8 }}><button className={`btn sm ${done ? "" : "primary"}`} disabled={save.isPending} onClick={() => save.mutate()}>{done ? "Reopen" : "Mark as done"}</button>{save.isError && <span className="err" role="alert">{errMsg(save.error)}</span>}</div>;
+}
 
 export default function ProjectPage() {
   const acct = useAccount();
   const { workflowId } = useParams<{ workflowId: string }>();
   const sp = useSearchParams();
-  const router = useRouter();
   const tab = (TABS.find((t) => t === sp.get("tab")) ?? "tasks") as (typeof TABS)[number];
   const view = sp.get("view") === "board" ? "board" : "list";
   const [side, setSide] = useState(sp.get("side") ?? "");
   const [stage, setStage] = useState(sp.get("stage") ?? "");
   const [text, setText] = useState(sp.get("q") ?? "");
   const q = useQuery({ queryKey: ["project", acct.accountId, workflowId], queryFn: () => api<Detail>(`/api/portal/clients/${acct.accountId}/projects/${workflowId}`) });
-  const setParam = (k: string, v: string | null) => { const p = new URLSearchParams(sp.toString()); if (v) p.set(k, v); else p.delete(k); router.replace(`?${p.toString()}`, { scroll: false }); };
+  const setParam = (k: string, v: string | null) => { const p = new URLSearchParams(sp.toString()); if (v) p.set(k, v); else p.delete(k); inPage.replace(`?${p.toString()}`); };
   const tasks = useMemo(() => (q.data?.tasks ?? []).filter((t) => (!side || t.side === side) && (!stage || t.stage === stage) && (!text || t.title.toLowerCase().includes(text.toLowerCase()))), [q.data, side, stage, text]);
   const openTask = sp.get("task");
   if (q.isLoading) return <Loading lines={6} />;
@@ -36,7 +49,7 @@ export default function ProjectPage() {
     <>
       <PageHead eyebrow="Project" title={d.project.name}><Link className="btn" href={`/w/${acct.accountId}/timeline?project=${d.project.id}`}>Timeline</Link></PageHead>
       <div className="tabs" role="tablist">
-        {TABS.map((t) => <button key={t} role="tab" className="tab" aria-selected={tab === t} onClick={() => setParam("tab", t === "tasks" ? null : t)}>{t[0].toUpperCase() + t.slice(1)}{t === "chat" && d.threads.some((x) => x.unread) ? <span className="count">{d.threads.reduce((s, x) => s + x.unread, 0)}</span> : null}</button>)}
+        {TABS.filter((t) => t !== "plan" || acct.isAgency).map((t) => <button key={t} role="tab" className="tab" aria-selected={tab === t} onClick={() => setParam("tab", t === "tasks" ? null : t)}>{t[0].toUpperCase() + t.slice(1)}{t === "chat" && d.threads.some((x) => x.unread) ? <span className="count">{d.threads.reduce((s, x) => s + x.unread, 0)}</span> : null}</button>)}
       </div>
       <div style={{ marginTop: 16 }}>
         {tab === "tasks" && (
@@ -54,7 +67,7 @@ export default function ProjectPage() {
                   <tbody>{tasks.map((t) => (
                     <tr key={t.id} style={openTask === t.id ? { background: "var(--surface-2)" } : undefined}>
                       <td><button className="btn ghost sm" onClick={() => setParam("task", openTask === t.id ? null : t.id)} aria-expanded={openTask === t.id}><strong>{t.title}</strong></button>{acct.isAgency && !t.shared && <span className="badge warn">Private</span>}
-                        {openTask === t.id && <div className="small" style={{ padding: "6px 10px" }}>{t.body || "No description."}<div className="muted">Owner: {t.owner_name ?? t.owner_label ?? "—"} · Workstream: {t.workstream}{t.depends_on.length > 0 && <> · Depends on: {t.depends_on.map(titleOf).filter(Boolean).join(", ")}</>}</div></div>}
+                        {openTask === t.id && <div className="small" style={{ padding: "6px 10px" }}>{t.body || "No description."}<div className="muted">Owner: {t.owner_name ?? t.owner_label ?? "—"} · Workstream: {t.workstream}{t.depends_on.length > 0 && <> · Depends on: {t.depends_on.map(titleOf).filter(Boolean).join(", ")}</>}</div>{t.can_finish && <Finish t={t} />}</div>}
                       </td>
                       <td><SideBadge side={t.side} /></td><td>{STAGE_LABEL[t.stage]}</td>
                       <td><When at={t.original_due} tz={acct.timezone} dateOnly /></td><td><When at={t.agreed_due} tz={acct.timezone} dateOnly /></td><td><When at={t.actual_at} tz={acct.timezone} dateOnly /></td>
@@ -71,9 +84,10 @@ export default function ProjectPage() {
                 ))}
               </div>
             )}
-            <p className="small muted">Board columns reflect delivery status set by your agency. Moving work between stages happens through briefs, reviews and decisions.</p>
+            <p className="small muted">Board columns reflect delivery status set by your agency. Moving work between stages happens through briefs, reviews and decisions.{acct.isAgency && " Use the Plan tab to change owners, dates, order and dependencies."}</p>
           </div>
         )}
+        {tab === "plan" && acct.isAgency && <ProjectPlanner projectId={d.project.id} />}
         {tab === "deliverables" && (d.deliverables.length === 0 ? <Empty>No shared deliverables yet.</Empty> : (
           <ul className="list card">{d.deliverables.map((x) => <li key={x.id} className="spread"><span><strong>{x.title}</strong> <span className="small muted">{x.category}</span></span><span className="row">{x.seq && <span className="badge">V{x.seq} · {VERSION_LABEL[x.status ?? ""]}</span>}<Link className="btn sm" href={`/w/${acct.accountId}/approvals/${x.id}`}>Open</Link></span></li>)}</ul>
         ))}

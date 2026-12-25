@@ -61,6 +61,7 @@ export async function signedUploadUrl(key: string): Promise<string | null> {
 export async function readObject(key: string): Promise<Buffer> {
   if (storageDriver() === "supabase") {
     const { data, error } = await bucket().download(checkKey(key));
+    if (error && /not.?found/i.test(error.message)) throw new Error("storage_missing");
     if (error || !data) throw new Error("storage_read_failed");
     return Buffer.from(await data.arrayBuffer());
   }
@@ -91,6 +92,48 @@ export const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("
 export const ALLOWED_MIME = ["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"] as const;
 export const MAX_BYTES = Number(process.env.PORTAL_MAX_UPLOAD_BYTES ?? 20 * 1024 * 1024);
 
+/** Office files are zip archives. Its list of entries names what is inside, without unpacking anything. */
+export function zipEntries(b: Uint8Array): string[] | null {
+  const v = Buffer.from(b.buffer, b.byteOffset, b.byteLength);
+  let end = -1;
+  for (let i = v.length - 22; i >= Math.max(0, v.length - 65_557); i--) if (v.readUInt32LE(i) === 0x06054b50) { end = i; break; }
+  if (end < 0) return null;
+  const count = v.readUInt16LE(end + 10), names: string[] = [];
+  let p = v.readUInt32LE(end + 16);
+  if (count > 5000) return null;
+  for (let i = 0; i < count; i++) {
+    if (p + 46 > v.length || v.readUInt32LE(p) !== 0x02014b50) return null;
+    const n = v.readUInt16LE(p + 28);
+    names.push(v.toString("utf8", p + 46, p + 46 + n));
+    p += 46 + n + v.readUInt16LE(p + 30) + v.readUInt16LE(p + 32);
+  }
+  return names;
+}
+
+/**
+ * The real type of a comment attachment. A WebM or MP4 container can hold sound or pictures, so it may be declared
+ * as either; everything else must match exactly. Returns the declared type when the contents agree with it.
+ */
+export function sniffComment(b: Uint8Array, declared: string): string | null {
+  const image = sniffMime(b);
+  if (image) return image === declared ? image : null;
+  if (b.length < 12) return null;
+  const ascii = (from: number, to: number) => Buffer.from(b.slice(from, to)).toString("latin1");
+  const is = (...types: string[]) => (types.includes(declared) ? declared : null);
+  if (ascii(4, 8) === "ftyp") return is("video/mp4", "audio/mp4", "video/quicktime");
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return is("video/webm", "audio/webm");
+  if (ascii(0, 4) === "OggS") return is("audio/ogg");
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WAVE") return is("audio/wav");
+  if (ascii(0, 3) === "ID3" || (b[0] === 0xff && (b[1] & 0xe6) === 0xe2)) return is("audio/mpeg");
+  if (ascii(0, 4) === "PK\u0003\u0004") {
+    const names = zipEntries(b);
+    if (!names?.includes("[Content_Types].xml")) return null;
+    const kind = names.includes("word/document.xml") ? "wordprocessingml.document" : names.includes("xl/workbook.xml") ? "spreadsheetml.sheet" : names.includes("ppt/presentation.xml") ? "presentationml.presentation" : null;
+    return kind ? is(`application/vnd.openxmlformats-officedocument.${kind}`) : null;
+  }
+  return null;
+}
+
 /** Sniff the real type from magic bytes. Anything else (scripts, HTML, SVG, archives) is rejected. */
 export function sniffMime(b: Uint8Array): (typeof ALLOWED_MIME)[number] | null {
   const h = (n: number) => Array.from(b.slice(0, n));
@@ -102,5 +145,24 @@ export function sniffMime(b: Uint8Array): (typeof ALLOWED_MIME)[number] | null {
   if (eq([0x47, 0x49, 0x46, 0x38])) return "image/gif";
   if (eq([0x25, 0x50, 0x44, 0x46, 0x2d])) return "application/pdf";
   void h;
+  return null;
+}
+
+/**
+ * Restricted upload policy for PDFs (no malware scanner is configured). Rejects documents that declare
+ * active content: scripts, launch actions, embedded files, rich media or XFA forms. This scans the raw
+ * bytes for the PDF name tokens, including the #xx-escaped spellings. It does not decompress object
+ * streams, so it is a policy gate, not a malware scan.
+ */
+export function pdfActiveContent(b: Uint8Array): string | null {
+  const text = Buffer.from(b).toString("latin1").replace(/#([0-9a-f]{2})/gi, (_m, h: string) => String.fromCharCode(parseInt(h, 16)));
+  const rules: [RegExp, string][] = [
+    [/\/JavaScript\b|\/JS\s*[(<\[\d]/, "script"],
+    [/\/Launch\b/, "launch action"],
+    [/\/EmbeddedFiles?\b/, "embedded file"],
+    [/\/RichMedia\b/, "rich media"],
+    [/\/XFA\b/, "XFA form"],
+  ];
+  for (const [re, label] of rules) if (re.test(text)) return label;
   return null;
 }

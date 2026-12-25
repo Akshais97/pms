@@ -3,12 +3,13 @@
 // Adapted from Client_Portal_Agent_Kit/workshop/components/review/VersionViewer.tsx.
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Columns2, ChevronDown } from "lucide-react";
-import type { Version, Slide } from "./ReviewTypes";
+import type { Version } from "./ReviewTypes";
 import { VERSION_LABEL, When } from "./ui";
 import "./version-viewer.css";
 
-export type ViewerEntry = (Version & { exampleTitle?: string }) | { id: string; draft: string; slides: Slide[]; pins: []; change_note: string };
-export const entryLabel = (entry: ViewerEntry) => "draft" in entry ? entry.draft : `V${entry.seq}`;
+/** Real versions only. Each row names its decision (who and when) when one exists. */
+export type ViewerEntry = Version;
+export const entryLabel = (entry: ViewerEntry) => `V${entry.seq}`;
 
 export function VersionViewer({ versions, active, timezone, onOpen, onCompare, children }: {
   versions: ViewerEntry[];
@@ -62,10 +63,10 @@ export function VersionViewer({ versions, active, timezone, onOpen, onCompare, c
                   rows.current[target]?.focus();
                   onOpen(versions[target].id);
                 }}>
-                <span className="studio-seq">{"draft" in version ? version.draft : entryLabel(version)}</span>
-                <span className="studio-version-name">{"draft" in version ? version.change_note : version.exampleTitle || version.change_note || (version.seq === 1 ? "First version" : "Version update")}</span>
-                <span className="small">{"draft" in version ? "Preview only" : VERSION_LABEL[version.status] || version.status}</span>
-                <span className="small muted studio-version-date">{"draft" in version ? null : <When at={version.published_at ?? version.created_at} tz={timezone} />}</span>
+                <span className="studio-seq">{entryLabel(version)}</span>
+                <span className="studio-version-name">{version.change_note || (version.seq === 1 ? "First version" : "Version update")}</span>
+                <span className="small">{VERSION_LABEL[version.status] || version.status}</span>
+                <span className="small muted studio-version-date" title={version.decision ? `Decided by ${version.decision.decided_by}` : undefined}><When at={version.decision?.decided_at ?? version.published_at ?? version.created_at} tz={timezone} /></span>
                 <ChevronDown size={16} aria-hidden />
               </button>
               {!selected && <button type="button" className="btn sm ghost studio-compare" aria-label={`Compare ${entryLabel(version)} with ${entryLabel(active)}`} onClick={() => onCompare(version.id)}><Columns2 size={15} aria-hidden /> Compare with {entryLabel(active)}</button>}

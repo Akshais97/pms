@@ -5,9 +5,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errMsg, newRequestId } from "@/lib/client/api";
 import { useAccount } from "@/components/Shell";
 import { ScopeSummary } from "@/components/scope/ScopeSummary";
+import { ScopeAdmin } from "@/components/scope/ScopeAdmin";
 import { Empty, ErrorState, Loading, PageHead, Success, When } from "@/components/ui";
 
-type Line = { id: string; period: string; category: string; original: number; approvedExtras: number; authorised: number; delivered: number; remaining: number; unauthorised: number; originalOverflow: number; fulfilment: number | null };
+type Line = { id: string; revision: number; period: string; category: string; original: number; approvedExtras: number; authorised: number; delivered: number; remaining: number; unauthorised: number; originalOverflow: number; fulfilment: number | null };
 type Change = { id: string; scope_line_id: string; category: string; period: string; units: number; reason: string; status: string; cost_minor: number | null; currency: string | null; schedule_impact: string | null; revision: number; created_at: string };
 type Quote = { cost: string; currency: string; impact: string };
 
@@ -16,7 +17,7 @@ export default function ScopePage() {
   const sp = useSearchParams();
   const qc = useQueryClient();
   const period = sp.get("period") ?? "";
-  const q = useQuery({ queryKey: ["scope", acct.accountId, period], queryFn: () => api<{ lines: Line[]; changes: Change[]; previewOverflow: boolean; canDecideCommercial: boolean }>(`/api/portal/clients/${acct.accountId}/scope${period ? `?period=${period}` : ""}`) });
+  const q = useQuery({ queryKey: ["scope", acct.accountId, period], queryFn: () => api<{ lines: Line[]; changes: Change[]; canDecideCommercial: boolean }>(`/api/portal/clients/${acct.accountId}/scope${period ? `?period=${period}` : ""}`) });
   const [req, setReq] = useState({ scopeLineId: "", units: 1, reason: "" });
   const [quote, setQuote] = useState<Record<string, Quote>>({});
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -33,8 +34,9 @@ export default function ScopePage() {
     onSuccess: () => { done("Request sent. Your agency will price it."); setReq({ ...req, reason: "" }); },
     onError: fail,
   });
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const decide = useMutation({
-    mutationFn: (v: { c: Change; outcome: "approved" | "declined" }) => api(`/api/portal/clients/${acct.accountId}/changes/${v.c.id}/decision`, { method: "POST", json: { requestId: rid.current, expectedRevision: v.c.revision, outcome: v.outcome } }),
+    mutationFn: (v: { c: Change; outcome: "approved" | "declined" }) => api(`/api/portal/clients/${acct.accountId}/changes/${v.c.id}/decision`, { method: "POST", json: { requestId: rid.current, expectedRevision: v.c.revision, outcome: v.outcome, note: notes[v.c.id]?.trim() || undefined } }),
     onSuccess: () => done("Decision recorded."),
     onError: fail,
   });
@@ -62,8 +64,9 @@ export default function ScopePage() {
           {q.data.lines.length === 0 ? (
             <Empty>No contracted scope recorded for this period.</Empty>
           ) : (
-            <ScopeSummary key={acct.accountId} records={records} timezone={acct.timezone} previewOverflow={q.data.previewOverflow} />
+            <ScopeSummary key={acct.accountId} records={records} timezone={acct.timezone} />
           )}
+          {acct.isPM && <ScopeAdmin lines={q.data.lines} period={period} />}
           {!acct.isAgency && q.data.lines.length > 0 && (
             <form className="card stack" onSubmit={(e) => { e.preventDefault(); setMsg(null); request.mutate(); }}>
               <h2>Request additional work</h2>
@@ -97,7 +100,8 @@ export default function ScopePage() {
                       <div className="small">Quote: <strong>{(c.cost_minor / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })} {c.currency}</strong>{c.schedule_impact && ` · ${c.schedule_impact}`}</div>
                     )}
                     {c.status === "quoted" && !acct.isAgency && (q.data.canDecideCommercial ? (
-                      <div className="row" style={{ marginTop: 8 }}>
+                      <div className="row" style={{ marginTop: 8, alignItems: "end" }}>
+                        <label className="field" style={{ flex: 1, minWidth: 200 }}><span className="label">Note for your agency (optional)</span><input className="input" maxLength={1000} value={notes[c.id] ?? ""} onChange={(e) => setNotes({ ...notes, [c.id]: e.target.value })} /></label>
                         <button className="btn sm primary" disabled={decide.isPending} onClick={() => decide.mutate({ c, outcome: "approved" })}>Approve this quote</button>
                         <button className="btn sm" disabled={decide.isPending} onClick={() => decide.mutate({ c, outcome: "declined" })}>Decline</button>
                       </div>

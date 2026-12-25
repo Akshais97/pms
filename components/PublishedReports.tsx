@@ -6,7 +6,7 @@ import { api, errMsg, newRequestId, uploadFile, ApiClientError } from "@/lib/cli
 import { useAccount } from "./Shell";
 import { Empty, ErrorState, Loading, When } from "./ui";
 
-type Report = { id: string; period: string; title: string; summary: string; highlights: { label: string; value: string }[]; file_id: string | null; filename: string | null; data_as_of: string; published_at: string; published_by: string; project: string | null };
+type Report = { id: string; period: string; title: string; summary: string; highlights: { label: string; value: string }[]; file_id: string | null; filename: string | null; data_as_of: string; data_as_of_date: string | null; published_at: string; published_by: string; project: string | null };
 
 const monthName = (p: string) => new Date(`${p}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
@@ -18,17 +18,19 @@ export function PublishedReports() {
   const q = useQuery({ queryKey: key, queryFn: () => api<{ reports: Report[] }>(`/api/portal/clients/${acct.accountId}/reports/published`) });
   const [open, setOpen] = useState(false);
   const [now] = useState(() => Date.now());
+  // Dates are calendar days in the workspace's time zone, not the browser's and not UTC.
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: acct.timezone }).format(new Date());
   const [form, setForm] = useState(() => {
-    const prev = new Date();
-    prev.setMonth(prev.getMonth() - 1);
-    return { period: prev.toISOString().slice(0, 7), title: "", summary: "", highlights: [{ label: "", value: "" }], dataAsOf: new Date().toISOString().slice(0, 10) };
+    const [y, m] = today.split("-").map(Number);
+    const prev = new Date(Date.UTC(y, m - 2, 1));
+    return { period: prev.toISOString().slice(0, 7), title: "", summary: "", highlights: [{ label: "", value: "" }], dataAsOf: today };
   });
   const [file, setFile] = useState<File | null>(null);
   const [rid, setRid] = useState(newRequestId);
   const publish = useMutation({
     mutationFn: async () => {
       const fileId = file ? await uploadFile(acct.accountId, file, "reference") : null;
-      return api(`/api/portal/clients/${acct.accountId}/reports/published`, { method: "POST", json: { requestId: rid, period: form.period, title: form.title || `${monthName(form.period)} performance report`, summary: form.summary, highlights: form.highlights, fileId, dataAsOf: new Date(`${form.dataAsOf}T23:59:00`).toISOString() } });
+      return api(`/api/portal/clients/${acct.accountId}/reports/published`, { method: "POST", json: { requestId: rid, period: form.period, title: form.title || `${monthName(form.period)} performance report`, summary: form.summary, highlights: form.highlights, fileId, dataAsOf: form.dataAsOf } });
     },
     onSuccess: () => { setRid(newRequestId()); setOpen(false); setFile(null); setForm((f) => ({ ...f, title: "", summary: "", highlights: [{ label: "", value: "" }] })); qc.invalidateQueries({ queryKey: key }); },
   });
@@ -48,7 +50,7 @@ export function PublishedReports() {
       {open && (
         <form className="grid cols-2" style={{ gap: 12 }} onSubmit={(e) => { e.preventDefault(); publish.mutate(); }}>
           <label className="field"><span className="label">Month covered</span><input className="input" type="month" required value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} />{fe.period && <span className="err">{fe.period}</span>}</label>
-          <label className="field"><span className="label">Data as of</span><input className="input" type="date" required value={form.dataAsOf} onChange={(e) => setForm({ ...form, dataAsOf: e.target.value })} />{fe.dataAsOf && <span className="err">{fe.dataAsOf}</span>}</label>
+          <label className="field"><span className="label">Data as of</span><input className="input" type="date" required max={today} value={form.dataAsOf} onChange={(e) => setForm({ ...form, dataAsOf: e.target.value })} />{fe.dataAsOf && <span className="err">{fe.dataAsOf}</span>}</label>
           <label className="field" style={{ gridColumn: "1/-1" }}><span className="label">Title</span><input className="input" maxLength={200} value={form.title} placeholder={`${monthName(form.period)} performance report`} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
           <label className="field" style={{ gridColumn: "1/-1" }}><span className="label">Summary for the client</span><textarea className="input" rows={4} maxLength={5000} value={form.summary} onChange={(e) => setForm({ ...form, summary: e.target.value })} /></label>
           <fieldset className="field" style={{ gridColumn: "1/-1", border: 0, padding: 0, margin: 0 }}>
@@ -81,7 +83,7 @@ export function PublishedReports() {
               </div>
               {r.highlights.length > 0 && <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>{r.highlights.map((h, i) => <div key={i} className="hl"><span className="small muted">{h.label}</span><strong>{h.value}</strong></div>)}</div>}
               {r.summary && <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{r.summary}</p>}
-              <div className="small muted">Published by {r.published_by} on <When at={r.published_at} tz={acct.timezone} /> · data as of <When at={r.data_as_of} tz={acct.timezone} dateOnly /></div>
+              <div className="small muted">Published by {r.published_by} on <When at={r.published_at} tz={acct.timezone} /> · data as of {r.data_as_of_date ? <time dateTime={r.data_as_of_date}>{new Date(`${r.data_as_of_date}T12:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</time> : <When at={r.data_as_of} tz={acct.timezone} dateOnly />}</div>
             </li>
           ))}
         </ul>

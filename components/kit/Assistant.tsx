@@ -1,25 +1,45 @@
 "use client";
 // Adapted from Marketerp/files/app/assistant/assistant.tsx and reply.tsx (AI assistant opening and conversation
 // animations). Same dialog, launcher, Ctrl/⌘+K shortcut, "thinking" phases and ink-in reply. The demo answer
-// table is replaced by the portal's read-only assistant API, which answers from tested services only.
+// table is replaced by the portal's own assistant: questions are answered from tested services, and requests to change
+// something come back as a plan that the person checks and runs (components/assistant/PlanCard.tsx).
 // Styles: components/kit/assistant.css, copied by scripts/sync-kit.mjs.
 import Link from "next/link";
 import { createContext, Fragment, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, Mic, X } from "lucide-react";
 import { api, errMsg } from "@/lib/client/api";
+import { canRecord, useRecorder, Voice } from "@/components/comments/Recorder";
+import { PlanCard, planLine, type Plan } from "@/components/assistant/PlanCard";
 import { parseAnswer, plainAnswer, type Part } from "@/lib/shared/answer-format";
 import "@fontsource-variable/montserrat";
 import "./assistant.css";
 
-export type Answer = { ok: boolean; text: string; links: { label: string; href: string }[]; fallback?: { actions: { title: string; link: string }[] } };
+import type { Display } from "@/lib/server/services/assistant";
+export type Answer = { ok: boolean; text: string; links: { label: string; href: string }[]; fallback?: { actions: { title: string; link: string }[] }; displays?: Display[]; plan?: Plan };
+
+/** A view the server built from authorised records. Only these three shapes render; anything else is ignored. */
+function DisplayBlock({ d, href, onNavigate }: { d: Display; href: string; onNavigate: () => void }) {
+  const open = <Link href={href} onClick={onNavigate} className="small">Open</Link>;
+  if (d.kind === "table") return <figure className="ask-display" aria-label={d.title}><figcaption className="spread"><strong>{d.title}</strong>{open}</figcaption>
+    <div className="table-wrap"><table className="table"><thead><tr>{d.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+      <tbody>{d.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j} data-label={d.columns[j]}>{v == null ? "—" : String(v)}</td>)}</tr>)}</tbody></table></div></figure>;
+  if (d.kind === "kpis") return <figure className="ask-display" aria-label={d.title}><figcaption className="spread"><strong>{d.title}</strong>{open}</figcaption>
+    <div className="grid cols-4">{d.items.map((k) => <div key={k.label} className="card stat"><span>{k.label}</span><strong>{k.value}</strong>{k.detail && <small>{k.detail}</small>}</div>)}</div></figure>;
+  if (d.kind === "bars") {
+    const max = Math.max(1, ...d.items.map((i) => i.value));
+    return <figure className="ask-display" aria-label={d.title}><figcaption className="spread"><strong>{d.title}</strong>{open}</figcaption>
+      <ul className="list">{d.items.map((i) => <li key={i.label}><div className="spread small"><span>{i.label}</span><strong>{i.display}</strong></div><div className="pbar" aria-hidden><span style={{ width: `${(i.value / max) * 100}%` }} /></div></li>)}</ul></figure>;
+  }
+  return null;
+}
 type Turn = { question: string; answer?: Answer };
 
 const noop = () => () => {};
 const OpenChat = createContext<(question?: string) => void>(() => {});
 export const useAskAssistant = () => useContext(OpenChat);
 
-const phases = ["Reading your workspace", "Checking approvals and dates", "Checking the details", "Writing it up"];
+const phases = ["Reading your workspace", "Finding the work and people", "Checking the details", "Writing it up"];
 
 function Thinking() {
   const [step, setStep] = useState(0);
@@ -34,13 +54,13 @@ function Thinking() {
   );
 }
 
-function Reply({ answer, base, onNavigate }: { answer: Answer; base: string; onNavigate: () => void }) {
+function Reply({ answer, home, onNavigate, onPlan }: { answer: Answer; home: string; onNavigate: () => void; onPlan: (p: Plan) => void }) {
   const [copy, setCopy] = useState("Copy");
   const reset = useRef<number>(undefined);
   useEffect(() => () => clearTimeout(reset.current), []);
-  const safe = (href: string) => (href.startsWith(base + "/") ? href : base + "/overview");
-  // Lists, **bold** and [title](link) in the reply become elements; a link outside this workspace stays plain text.
-  const blocks = parseAnswer(answer.text, (href) => href.startsWith(base + "/"));
+  const inside = (href: string) => /^\/(w|agency)\/[\w-]/.test(href), safe = (href: string) => (inside(href) ? href : home);
+  // Lists, **bold** and [title](link) in the reply become elements; a link outside the portal stays plain text.
+  const blocks = parseAnswer(answer.plan && answer.plan.status !== "proposed" ? "Here is what I did." : answer.text, inside);
   const linked = new Set(blocks.flatMap((b) => b.items.flat().flatMap((p) => (p.href ? [p.href] : []))));
   const more = answer.links.filter((l) => !linked.has(l.href));
   async function copyText() {
@@ -53,10 +73,11 @@ function Reply({ answer, base, onNavigate }: { answer: Answer; base: string; onN
     clearTimeout(reset.current);
     reset.current = window.setTimeout(() => setCopy("Copy"), 2200);
   }
-  let word = 0;
+  // Word-by-word timing, counted during this render only.
+  const words = { n: 0 };
   const next = (count = 1) => {
-    const style = { animationDelay: Math.min(word, 260) * 23 + "ms" };
-    word += count;
+    const style = { animationDelay: Math.min(words.n, 260) * 23 + "ms" };
+    words.n += count;
     return style;
   };
   const ink = (text: string) => text.split(/(\s+)/).map((token, k) => (token.trim() ? <span className="ink" key={k} style={next()}>{token}</span> : token));
@@ -91,7 +112,8 @@ function Reply({ answer, base, onNavigate }: { answer: Answer; base: string; onN
           ))}
         </p>
       )}
-      <button className="copy ink" style={{ animationDelay: (Math.min(word, 260) + 2) * 23 + "ms" }} onClick={copyText} aria-live="polite">{copy}</button>
+      {answer.displays?.map((d, i) => <DisplayBlock key={i} d={d} href={safe(d.link ?? home)} onNavigate={onNavigate} />)}
+      {answer.plan ? <PlanCard start={answer.plan} onChange={onPlan} onNavigate={onNavigate} /> : <button className="copy ink" style={{ animationDelay: (Math.min(words.n, 260) + 2) * 23 + "ms" }} onClick={copyText} aria-live="polite">{copy}</button>}
     </div>
   );
 }
@@ -105,7 +127,8 @@ export function AskProject({ label = "Ask about this account" }: { label?: strin
   );
 }
 
-export function AssistantProvider({ accountId, accountName, children, onOpenChange }: { accountId: string; accountName: string; children: React.ReactNode; onOpenChange?: (open: boolean) => void }) {
+/** Without an account it works across every client the agency person has. */
+export function AssistantProvider({ accountId = "", accountName, agency = false, children, onOpenChange }: { accountId?: string; accountName: string; agency?: boolean; children: React.ReactNode; onOpenChange?: (open: boolean) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -117,8 +140,10 @@ export function AssistantProvider({ accountId, accountName, children, onOpenChan
   const mac = useSyncExternalStore(noop, () => /Mac|iPhone|iPad/.test(navigator.platform), () => false);
   const [isOpen, setIsOpen] = useState(false);
   const pending = !!turns.length && !turns.at(-1)?.answer;
-  const base = `/w/${accountId}`;
-  const briefing = useQuery({ queryKey: ["briefing", accountId], queryFn: () => api<{ lines: string[]; top: { title: string; link: string }[] }>(`/api/portal/clients/${accountId}/briefing`), enabled: isOpen });
+  const base = accountId ? `/w/${accountId}` : "", home = accountId ? `${base}/overview` : "/agency/today", scope = accountId ? `?client=${accountId}` : "";
+  const briefing = useQuery({ queryKey: ["briefing", accountId], queryFn: () => api<{ lines: string[]; top: { title: string; link: string }[] }>(`/api/portal/clients/${accountId}/briefing`), enabled: isOpen && !!accountId });
+  const did = useQuery({ queryKey: ["operator", accountId], queryFn: () => api<{ runs: Plan[] }>(`/api/portal/operator${scope}`), enabled: isOpen && !turns.length });
+  const [voice, setVoice] = useState(false), [mic, setMic] = useState(false), [note, setNote] = useState<string | null>(null);
 
   function reset() {
     setTurns(() => []);
@@ -126,23 +151,37 @@ export function AssistantProvider({ accountId, accountName, children, onOpenChan
     input.current?.focus({ preventScroll: true });
   }
 
-  const send = useCallback(async (text: string, fresh = false) => {
+  const before = useRef<Turn[]>([]);
+  useEffect(() => { before.current = turns; });
+  const send = useCallback(async (text: string, fresh = false, source: "text" | "voice" = "text") => {
     const question = text.trim();
     if (!question) return;
     setTurns((previous) => [...(fresh ? [] : previous), { question }]);
-    setDraft("");
+    setDraft(""); setNote(null);
     input.current?.focus({ preventScroll: true });
+    const history = fresh ? [] : before.current.slice(-4).flatMap((t) => (t.answer ? [{ role: "user", text: t.question }, { role: "assistant", text: t.answer.plan ? planLine(t.answer.plan) : t.answer.text }] : [])).map((h) => ({ ...h, text: h.text.slice(0, 1500) }));
     let answer: Answer;
     try {
-      answer = await api<Answer>(`/api/portal/clients/${accountId}/assistant`, { method: "POST", json: { question } });
+      answer = await api<Answer>("/api/portal/operator", { method: "POST", json: { text: question, source, client: accountId || null, history } });
     } catch (err) {
       setDraft(question); // keep the question so it can be retried
-      answer = { ok: false, text: `${errMsg(err)} You can still open Pending Actions or Approvals directly.`, links: [{ label: "Open Pending Actions", href: `${base}/inbox?tab=actions` }, { label: "Open Approvals", href: `${base}/approvals` }] };
+      answer = { ok: false, text: `${errMsg(err)} You can still open ${base ? "Pending Actions or Approvals" : "Today"} directly.`, links: base ? [{ label: "Open Pending Actions", href: `${base}/inbox?tab=actions` }, { label: "Open Approvals", href: `${base}/approvals` }] : [{ label: "Open Today", href: "/agency/today" }] };
     }
     setTurns((previous) => previous.map((t, i) => (i === previous.length - 1 && t.question === question && !t.answer ? { question, answer } : t)));
   }, [accountId, base, setTurns]);
 
+  // Speech becomes text, and the text is sent as if it had been typed. The recording is dropped straight after.
+  const rec = useRecorder(async (file) => {
+    setVoice(true); setNote(null);
+    try {
+      const { text } = await api<{ text: string }>(`/api/portal/operator/listen${scope}`, { method: "POST", headers: { "Content-Type": file.type }, body: file });
+      setVoice(false);
+      void send(text, false, "voice");
+    } catch (e) { setVoice(false); setNote(errMsg(e)); input.current?.focus({ preventScroll: true }); }
+  });
+
   const open = useCallback((question?: string) => {
+    setMic(canRecord());
     opener.current = document.activeElement?.closest(".kit-nav")
       ? document.querySelector<HTMLButtonElement>('.kit-nav [data-menu="Assistant"]')
       : document.activeElement as HTMLElement;
@@ -167,15 +206,20 @@ export function AssistantProvider({ accountId, accountName, children, onOpenChan
     return () => window.removeEventListener("keydown", shortcut);
   }, [open]);
 
+  // A new question or answer comes into view. A change inside a card leaves the page where it is.
+  const shown = `${turns.length}:${!!turns.at(-1)?.answer}`;
   useEffect(() => {
     const stream = log.current!;
     const latest = stream.lastElementChild as HTMLElement | null;
-    if (!turns.length || !latest) return;
+    if (shown.startsWith("0") || !latest) return;
     stream.scrollTop = Math.min(latest.offsetTop, stream.scrollHeight - stream.clientHeight);
-  }, [turns]);
+  }, [shown]);
 
 
-  const prompts = ["What needs my attention right now?", "Which creatives are waiting for approval?", "What deadlines are coming up this week?", "Is anything blocked?"];
+  const prompts = !accountId ? ["What is overdue across my clients?", "Who has the least booked this week?"] : ["What needs my attention right now?", "Which creatives are waiting for approval?", "What deadlines are coming up this week?", "Is anything blocked?"];
+  // These fill the box, so the person puts in their own names and dates.
+  const orders = agency ? ["Move … to Friday and tell the team why", "Give all overdue … work to whoever has the least booked", "Remind the client to approve …"] : ["Remind me about … tomorrow at 10 am", "Ask our agency for … by Monday", "Plan a call with … on Thursday at 4 pm"];
+  const listening = rec.state !== "idle";
 
   return (
     <OpenChat.Provider value={open}>
@@ -185,7 +229,8 @@ export function AssistantProvider({ accountId, accountName, children, onOpenChan
       </button>
       <dialog
         className="ask-dialog" aria-labelledby="ask-heading" ref={dialog}
-        onClose={() => { setIsOpen(false); onOpenChange?.(false); requestAnimationFrame(() => opener.current?.focus?.()); }}
+        onCancel={(e) => { if (listening) { e.preventDefault(); rec.stop(false); } }}
+        onClose={() => { rec.stop(false); setIsOpen(false); onOpenChange?.(false); requestAnimationFrame(() => opener.current?.focus?.()); }}
         onClick={(e) => { if (e.target === e.currentTarget) close(); }}
       >
         <div className="ask-content">
@@ -203,21 +248,32 @@ export function AssistantProvider({ accountId, accountName, children, onOpenChan
                     {briefing.data.lines.slice(0, 4).map((l, i) => <div key={i} className="ink" style={{ animationDelay: i * 60 + "ms" }}>{l}</div>)}
                   </div>
                 ) : null}
+                <h3>Ask</h3>
                 {prompts.map((prompt) => <button key={prompt} onClick={() => send(prompt)}>{prompt}</button>)}
+                <h3>Or say what should happen. You check it before anything changes.</h3>
+                {orders.map((o) => <button key={o} onClick={() => { setDraft(o); requestAnimationFrame(() => { const i = o.indexOf("…"); input.current?.focus(); input.current?.setSelectionRange(i, i + 1); }); }}>{o}</button>)}
+                {!!did.data?.runs.length && <><h3>What you had me do</h3>{did.data.runs.slice(0, 3).map((r) => <div key={r.id} className="ask-did"><button onClick={() => setTurns(() => [{ question: "Show what you did", answer: { ok: true, text: planLine(r), links: [], plan: r } }])}>{r.steps[0]?.title}{r.steps.length > 1 ? ` and ${r.steps.length - 1} more` : ""}</button><small>{r.status === "undone" ? "Undone" : r.status === "partly" ? "Partly done" : "Done"} {new Date(r.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })}</small></div>)}</>}
               </section>
             )}
             {turns.map(({ question, answer }, i) => (
               <section className="turn" key={i}>
                 <p className="question">{question}</p>
-                <div className="response">{answer ? <Reply answer={answer} base={base} onNavigate={close} /> : <Thinking />}</div>
+                <div className="response">{answer ? <Reply answer={answer} home={home} onNavigate={close} onPlan={(plan) => setTurns((all) => all.map((t, k) => (k === i && t.answer ? { ...t, answer: { ...t.answer, plan } } : t)))} /> : <Thinking />}</div>
               </section>
             ))}
           </div>
-          <form onSubmit={(e) => { e.preventDefault(); if (!pending) send(draft); }}>
-            <input ref={input} aria-label="Ask about your workspace" placeholder="Ask anything about your workspace" autoComplete="off" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={1200} />
-            <button type="submit" aria-label="Send question" disabled={pending || !draft.trim()}><ArrowUp size={23} strokeWidth={1.35} aria-hidden /></button>
-          </form>
-          <footer>Read-only. Answers come from your portal records and never change anything. <Link href={`${base}/help`} onClick={close}>Help &amp; Support</Link></footer>
+          <div className="ask-wide">
+          {(note ?? rec.problem) && <p className="ask-note" role="alert">{note ?? rec.problem}</p>}
+          <form onSubmit={(e) => { e.preventDefault(); if (listening) rec.stop(); else if (!pending) send(draft); }}>
+            {listening ? <>
+              <button type="button" className="ask-mic" aria-label="Discard the recording" onClick={() => { rec.stop(false); requestAnimationFrame(() => input.current?.focus()); }}><X size={20} aria-hidden /></button>
+              <span className="ask-voice" role="status" aria-label="Listening">{rec.state === "asking" ? "Allow the microphone" : <Voice level={rec.level} seconds={rec.seconds} mark={15} />}</span>
+            </> : <>
+            <input ref={input} disabled={voice} aria-label="Ask or say what should happen" placeholder={voice ? "Turning your words into text…" : "Ask, or say what to do"} autoComplete="off" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={1200} />
+            {mic && <button type="button" className="ask-mic" aria-label="Speak instead" title="Speak instead" disabled={pending || voice} onClick={() => void rec.start()}><Mic size={20} strokeWidth={1.6} aria-hidden /></button>}</>}
+            <button type="submit" aria-label={listening ? "Stop and send" : "Send question"} disabled={listening ? rec.state !== "recording" : pending || voice || !draft.trim()}><ArrowUp size={23} strokeWidth={1.35} aria-hidden /></button>
+          </form></div>
+          <footer>Nothing changes until you press Execute.{base && <> <Link href={`${base}/help`} onClick={close}>Help &amp; Support</Link></>}</footer>
         </div>
       </dialog>
     </OpenChat.Provider>

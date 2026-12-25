@@ -24,7 +24,7 @@ export function markClientLogin() {
   try { sessionStorage.setItem(CLIENT_LOGIN, "pending"); } catch { /* storage blocked */ }
 }
 
-export function PortalBoot({ kind }: { kind: "landing" | "client" }) {
+export function PortalBoot({ kind }: { kind: "landing" | "client" | "agency" }) {
   const wrapper = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(true);
   const [ready, setReady] = useState(false);
@@ -41,7 +41,7 @@ export function PortalBoot({ kind }: { kind: "landing" | "client" }) {
   return active ? (
     <div className="portal-boot" data-boot={kind} ref={wrapper} suppressHydrationWarning>
       <script dangerouslySetInnerHTML={{ __html: revealStartup }} />
-      <Preloader ready={ready} words={kind === "landing" ? ["Sakha", "Pulse"] : ["Client", "Portal"]} onDone={() => setActive(false)} />
+      <Preloader ready={ready} words={kind === "landing" ? ["Sakha", "Pulse"] : [kind === "agency" ? "Agency" : "Client", "Portal"]} onDone={() => setActive(false)} />
     </div>
   ) : null;
 }

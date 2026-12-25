@@ -9,6 +9,8 @@ import { runCommand } from "../commands";
 import { accountPMs, logActivity, queueNotice } from "../notify";
 import { assertFilesUsable, linkFilesShared } from "./files";
 import { ensureThread, postMessageTx } from "./threads";
+import { revisionDue, settleDelays, syncTaskFromCreatives } from "./agency/sla";
+import { internalReviewOf } from "./agency/internal-review";
 
 export const QA_CHECKS = ["spelling", "logo", "palette", "offer", "dimensions", "product"] as const;
 
@@ -64,7 +66,7 @@ export async function listReviews(ctx: AccessCtx) {
 
 export async function getDeliverable(ctx: AccessCtx, id: string) {
   const d = await loadDeliverable(ctx, id);
-  const versions = await q(
+  const versions = await q<{ id: string; seq: number; status: string; caption: string; change_note: string; created_at: Date; published_at: Date | null; review_due_at: Date | null; reviewer_user_id: string | null; submitted_by: string; reviewer_name: string | null; qa_checks: Record<string, unknown> | null; qa_signed: boolean; manifest_hash: string | null; qa_at: Date | null; qa_name: string | null; thread_id: string | null }>(
     `select v.id, v.seq, v.status, v.caption, v.change_note, v.created_at, v.published_at, v.review_due_at, v.reviewer_user_id,
             su.display_name submitted_by, ru.display_name reviewer_name,
             case when $2::boolean then v.qa_checks else null end qa_checks, v.qa_at is not null qa_signed,
@@ -81,22 +83,17 @@ export async function getDeliverable(ctx: AccessCtx, id: string) {
         q(`select vf.version_id, vf.slide_no, f.id file_id, f.filename, f.verified_mime mime from portal.version_files vf join portal.files f on f.id = vf.file_id where vf.version_id = any($1::uuid[]) order by vf.version_id, vf.slide_no`, [vids]),
         q(`select x.id, x.version_id, x.outcome, x.note, x.pin_ids, x.decided_at, u.display_name decided_by from portal.decisions x join portal.users u on u.id = x.decided_by where x.version_id = any($1::uuid[])`, [vids]),
         q(`select pn.id, pn.version_id, pn.slide_no, pn.x, pn.y, pn.category, pn.number, pn.thread_id, pn.created_at, u.display_name author,
-                  (select m.body from portal.messages m where m.thread_id = pn.thread_id order by seq limit 1) body,
-                  (select count(*)::int from portal.messages m where m.thread_id = pn.thread_id) message_count,
-                  exists(select 1 from portal.messages m where m.thread_id=pn.thread_id and $2::uuid=any(m.mentions)) mentioned,
+                  (select m.body from portal.messages m where m.thread_id = pn.thread_id and m.removed_at is null order by seq limit 1) body,
+                  (select count(*)::int from portal.messages m where m.thread_id = pn.thread_id and m.removed_at is null) message_count,
+                  exists(select 1 from portal.messages m where m.thread_id=pn.thread_id and m.removed_at is null and $2::uuid=any(m.mentions)) mentioned,
                   (select count(*)::int from portal.activity a where a.subject_kind='pin' and a.subject_id=pn.id
-                    and a.account_id=$3 and a.kind in ('pin.resolved','pin.reopened')) status_revision
-             from portal.pins pn join portal.users u on u.id = pn.created_by where pn.version_id = any($1::uuid[]) order by pn.number`, [vids,ctx.user.id,ctx.accountId]),
+                    and a.account_id=$3 and a.kind in ('pin.resolved','pin.reopened')) status_revision, pn.internal
+             from portal.pins pn join portal.users u on u.id = pn.created_by where pn.version_id = any($1::uuid[]) and ($4::boolean or not pn.internal) order by pn.number`, [vids,ctx.user.id,ctx.accountId,ctx.isAgency]),
       ])
     : [[], [], []];
   const rounds = decisions.filter((x) => x.outcome === "changes_requested").length;
-  // Optional read-only examples, never counted as submitted versions or revisions.
-  const demoIds = (process.env.PORTAL_VERSION_DEMO_FILES ?? "").split(",").map(id => id.trim()).filter(isUuid);
-  const demoViewer = versions.length === 1 && versions[0].seq === 1 && files.length === 1
-    && demoIds.includes(files[0].file_id) && files[0].mime.startsWith("image/");
   return {
     ...d,
-    demoViewer,
     rounds,
     canDecide: canDecideCreative(ctx),
     versions: versions.map((v) => ({
@@ -109,7 +106,7 @@ export async function getDeliverable(ctx: AccessCtx, id: string) {
   };
 }
 
-export async function createDeliverable(ctx: AccessCtx, input: { requestId: string; projectId: string; title: string; category: string; taskId?: string }) {
+export async function createDeliverable(ctx: AccessCtx, input: { requestId: string; projectId: string; title: string; category: string; taskId?: string; ownerUserId?: string | null; internalDue?: string | null; estimatedMinutes?: number | null }) {
   requireAgency(ctx);
   const p = await requireProject(ctx, input.projectId);
   return runCommand(ctx, "deliverable.create", input.requestId, input, async (c) => {
@@ -117,10 +114,15 @@ export async function createDeliverable(ctx: AccessCtx, input: { requestId: stri
       const t = await c.query(`select 1 from portal.tasks where id=$1 and project_id=$2`, [input.taskId, p.id]);
       if (!t.rowCount) throw invalid({ taskId: "Choose a task in this project." });
     }
+    if (input.ownerUserId) {
+      const m = await c.query(`select 1 from portal.memberships where account_id=$1 and user_id=$2 and active and revoked_at is null and role like 'agency_%'`, [ctx.accountId, input.ownerUserId]);
+      if (!m.rowCount) throw invalid({ ownerUserId: "Choose someone from the agency who works on this client." });
+    }
     const r = await c.query<{ id: string }>(
-      `insert into portal.deliverables(tenant_id, account_id, project_id, task_id, title, category, created_by) values ($1,$2,$3,$4,$5,$6,$7) returning id`,
-      [ctx.tenantId, ctx.accountId, p.id, input.taskId ?? null, input.title, input.category, ctx.user.id],
+      `insert into portal.deliverables(tenant_id, account_id, project_id, task_id, title, category, created_by, owner_user_id, internal_due, estimated_minutes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
+      [ctx.tenantId, ctx.accountId, p.id, input.taskId ?? null, input.title, input.category, ctx.user.id, input.ownerUserId ?? null, input.internalDue ?? null, input.estimatedMinutes ?? null],
     );
+    if (input.ownerUserId) await queueNotice(c, { tenantId: ctx.tenantId, accountId: ctx.accountId, userIds: [input.ownerUserId], excludeUserId: ctx.user.id, kind: "work.assigned", title: `New work for you: ${input.title}`, body: `${ctx.user.displayName} assigned you a creative for ${ctx.accountName}.`, link: `/agency/production?client=${ctx.accountId}&creative=${r.rows[0].id}`, eventKey: `creative:${r.rows[0].id}:owner:${input.ownerUserId}:1` });
     return { id: r.rows[0].id };
   });
 }
@@ -141,6 +143,9 @@ export async function createVersion(ctx: AccessCtx, deliverableId: string, input
       `insert into portal.versions(deliverable_id, seq, caption, change_note, manifest_hash, submitted_by) values ($1,$2,$3,$4,$5,$6) returning id`,
       [d.id, seq, input.caption, input.changeNote, manifest, ctx.user.id],
     );
+    await c.query(`update portal.deliverables set stage='making' where id=$1`, [d.id]);
+    // An older draft that was waiting for internal review is replaced by this one.
+    await c.query(`update portal.internal_reviews ir set outcome='withdrawn', decided_at=$2, note='Replaced by a newer version' from portal.versions x where x.id=ir.version_id and x.deliverable_id=$1 and ir.outcome is null`, [d.id, now()]);
     for (const [i, f] of input.fileIds.entries()) await c.query(`insert into portal.version_files(version_id, slide_no, file_id) values ($1,$2,$3)`, [v.rows[0].id, i + 1, f]);
     await logActivity(c, { tenantId: ctx.tenantId, accountId: ctx.accountId, projectId: d.project_id, actorId: ctx.user.id, kind: "version.prepared", subjectKind: "version", subjectId: v.rows[0].id, summary: `V${seq} prepared: ${d.title}`, clientVisible: false });
     return { id: v.rows[0].id, seq };
@@ -158,6 +163,7 @@ export async function signOffQa(ctx: AccessCtx, versionId: string, input: { requ
   return runCommand(ctx, "version.qa", input.requestId, { versionId, ...input }, async (c) => {
     const cur = await c.query<{ status: string }>(`select status from portal.versions where id=$1 for update`, [v.id]);
     if (cur.rows[0].status !== "draft") throw conflict("This version has already been signed off.");
+    if (ctx.policy.internalReview && (await internalReviewOf(v.id, c))?.outcome !== "approved") throw conflict("A brand manager needs to pass this version before the quality check.");
     await c.query(`update portal.versions set status='qa_passed', qa_by=$2, qa_at=$3, qa_checks=$4 where id=$1`, [v.id, ctx.user.id, now(), JSON.stringify({ ...input.checks, exceptionReason: input.exceptionReason ?? null, evidence: input.evidence ?? null, manifestHash: v.manifest_hash })]);
     return { id: v.id, status: "qa_passed" };
   });
@@ -171,9 +177,11 @@ export async function publishVersion(ctx: AccessCtx, versionId: string, input: {
   const due = new Date(input.reviewDueAt);
   if (Number.isNaN(due.getTime()) || due.getTime() <= now().getTime()) throw invalid({ reviewDueAt: "Choose a future due time." });
   return runCommand(ctx, "version.publish", input.requestId, { versionId, ...input }, async (c) => {
-    const d = await c.query<{ id: string; project_id: string; title: string; active_version_id: string | null }>(`select id, project_id, title, active_version_id from portal.deliverables where id=$1 for update`, [v.deliverable_id]);
+    const d = await c.query<{ id: string; project_id: string; title: string; active_version_id: string | null; task_id: string | null }>(`select id, project_id, title, active_version_id, task_id from portal.deliverables where id=$1 for update`, [v.deliverable_id]);
+    const shared = await c.query<{ published: boolean; name: string }>(`select published, name from portal.projects where id=$1`, [d.rows[0].project_id]);
+    if (!shared.rows[0].published) throw conflict(`The client can't see “${shared.rows[0].name}” yet. Share the project first, then release this version.`);
     const newest = await one<{ id: string }>("select id from portal.versions where deliverable_id=$1 order by seq desc limit 1", [v.deliverable_id], c);
-    if (newest?.id !== v.id) throw conflict("A newer version was prepared. Open it in the Agency desk before publishing.");
+    if (newest?.id !== v.id) throw conflict("A newer version was prepared. Open it in Production before releasing.");
     const cur = await c.query<{ status: string; manifest_hash: string; qa_checks: { manifestHash?: string } | null }>(`select status, manifest_hash, qa_checks from portal.versions where id=$1 for update`, [v.id]);
     if (cur.rows[0].status !== "qa_passed") throw conflict(cur.rows[0].status === "draft" ? "Sign off QA before publishing." : "This version was already published.");
     if (cur.rows[0].qa_checks?.manifestHash !== cur.rows[0].manifest_hash) throw conflict("The files changed after QA. Sign off again.");
@@ -187,7 +195,10 @@ export async function publishVersion(ctx: AccessCtx, versionId: string, input: {
     for (const p of prior.rows) await c.query(`update portal.blockers set resolved_at=$2, resolution='Superseded by a newer version' where episode_key like $1 and resolved_at is null`, [`review:${p.id}:%`, at]);
     await c.query(`update portal.outbox set status='cancelled' where status='pending' and dedupe_key like any($1::text[])`, [prior.rows.map((p) => `review:${p.id}:%`)]);
     await c.query(`update portal.versions set status='in_review', published_by=$2, published_at=$3, reviewer_user_id=$4, review_due_at=$5 where id=$1`, [v.id, ctx.user.id, at, input.reviewerUserId, due]);
-    await c.query(`update portal.deliverables set active_version_id=$2, revision=revision+1 where id=$1`, [d.rows[0].id, v.id]);
+    await c.query(`update portal.deliverables set active_version_id=$2, revision=revision+1, revision_due_at=null where id=$1`, [d.rows[0].id, v.id]);
+    // The requested changes are back with the client, so the agency's revision clock stops here.
+    await settleDelays(c, ctx.accountId, `revision:${d.rows[0].id}:`, at, `V${v.seq} released`);
+    await syncTaskFromCreatives(c, d.rows[0].task_id, at);
     const fileIds = (await c.query<{ file_id: string }>(`select file_id from portal.version_files where version_id=$1`, [v.id])).rows.map((r) => r.file_id);
     await linkFilesShared(c, ctx, fileIds);
     await ensureThread(c, ctx, { projectId: d.rows[0].project_id, anchorKind: "version", anchorId: v.id, title: `${d.rows[0].title} · V${v.seq}` });
@@ -202,7 +213,7 @@ export async function publishVersion(ctx: AccessCtx, versionId: string, input: {
 }
 
 /** Pin a comment to an image slide. Coordinates are normalised to the displayed image (0..1). */
-export async function addPin(ctx: AccessCtx, versionId: string, input: { requestId: string; slideNo: number; x: number; y: number; category: string; body: string; mentions: string[] }) {
+export async function addPin(ctx: AccessCtx, versionId: string, input: { requestId: string; slideNo: number; x: number; y: number; category: string; body: string; mentions: string[]; attachments?: string[] }) {
   const v = await loadVersion(ctx, versionId);
   if (![input.x, input.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1)) throw invalid({ position: "Place the pin on the image." });
   return runCommand(ctx, "pin.create", input.requestId, { versionId, ...input }, async (c) => {
@@ -217,14 +228,20 @@ export async function addPin(ctx: AccessCtx, versionId: string, input: { request
     if (!slide.rows[0]) throw invalid({ slideNo: "That slide isn't part of this version." });
     if (!slide.rows[0].mime.startsWith("image/")) throw invalid({ position: "Pins work on images. Leave a general comment for documents." });
     const d = await c.query<{ project_id: string; title: string }>(`select project_id, title from portal.deliverables where id=$1`, [v.deliverable_id]);
+    // Notes on work the client hasn't received are the agency's own and stay hidden after release too.
+    const internal = ctx.isAgency && !current.published_at;
+    if (internal && input.mentions.length) {
+      const outside = await c.query(`select 1 from portal.memberships where account_id=$1 and user_id = any($2::uuid[]) and role like 'client_%'`, [ctx.accountId, input.mentions.filter(isUuid)]);
+      if (outside.rowCount) throw invalid({ mentions: "This version is still internal. Mention agency colleagues only." });
+    }
     const number = (await c.query<{ n: number }>(`select coalesce(max(number),0)+1 n from portal.pins where version_id=$1`, [v.id])).rows[0].n;
     const thread = await ensureThread(c, ctx, { projectId: d.rows[0].project_id, anchorKind: "pin", anchorId: null, title: `${d.rows[0].title} · V${v.seq} · Pin ${number}` });
     const pin = await c.query<{ id: string }>(
-      `insert into portal.pins(version_id, file_id, slide_no, x, y, category, thread_id, number, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
-      [v.id, slide.rows[0].file_id, input.slideNo, input.x, input.y, input.category, thread.id, number, ctx.user.id],
+      `insert into portal.pins(version_id, file_id, slide_no, x, y, category, thread_id, number, created_by, internal) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
+      [v.id, slide.rows[0].file_id, input.slideNo, input.x, input.y, input.category, thread.id, number, ctx.user.id, internal],
     );
     await c.query(`update portal.threads set anchor_id=$2 where id=$1`, [thread.id, pin.rows[0].id]);
-    const msg = await postMessageTx(c, ctx, thread.id, { body: input.body, mentions: input.mentions, parentId: null }, `/w/${ctx.accountId}/approvals/${v.deliverable_id}?version=${v.id}&pin=${pin.rows[0].id}`);
+    const msg = await postMessageTx(c, ctx, thread.id, { body: input.body, mentions: input.mentions, parentId: null, attachments: input.attachments }, `/w/${ctx.accountId}/approvals/${v.deliverable_id}?version=${v.id}&pin=${pin.rows[0].id}`);
     return { id: pin.rows[0].id, number, threadId: thread.id, messageId: msg.id };
   });
 }
@@ -235,7 +252,7 @@ export async function setPinStatus(ctx: AccessCtx, versionId: string, input: {pi
   const version = await loadVersion(ctx, versionId);
   const d = await loadDeliverable(ctx, version.deliverable_id);
   return runCommand(ctx,"pin.status",input.requestId,{versionId,...input},async c=>{
-    const pin = await c.query("select number from portal.pins where id=$1 and version_id=$2 for update",[input.pinId,versionId]);
+    const pin = await c.query("select number, internal from portal.pins where id=$1 and version_id=$2 and ($3::boolean or not internal) for update",[input.pinId,versionId,ctx.isAgency]);
     if (!pin.rowCount) throw notFound();
     const state = await c.query(`select count(*)::int revision from portal.activity
       where account_id=$1 and subject_kind='pin' and subject_id=$2 and kind in ('pin.resolved','pin.reopened')`, [ctx.accountId,input.pinId]);
@@ -243,7 +260,7 @@ export async function setPinStatus(ctx: AccessCtx, versionId: string, input: {pi
     if (revision !== input.expectedRevision || (revision % 2 === 1) === input.resolved) throw conflict("This comment changed. Check its current status and try again.");
     const verb = input.resolved ? "resolved" : "reopened";
     await logActivity(c,{tenantId:ctx.tenantId,accountId:ctx.accountId,projectId:d.project_id,actorId:ctx.user.id,
-      subjectKind:"pin",subjectId:input.pinId,kind:"pin."+verb,clientVisible:!!version.published_at,
+      subjectKind:"pin",subjectId:input.pinId,kind:"pin."+verb,clientVisible:!!version.published_at && !pin.rows[0].internal,
       summary:`Pin ${pin.rows[0].number} on V${version.seq} ${verb} · ${d.title}`});
     return {revision:revision+1,resolved:input.resolved};
   });
@@ -274,25 +291,28 @@ export async function decide(ctx: AccessCtx, deliverableId: string, input: { req
     if (!ver.qa_at) throw conflict("This version hasn't cleared agency QA.");
     if (cur.revision !== input.expectedRevision) throw conflict("This review changed since you opened it. Reload to see the latest.", { currentRevision: cur.revision });
     if (input.pinIds.length) {
-      const ok = await c.query(`select count(*)::int n from portal.pins where id = any($1::uuid[]) and version_id=$2`, [input.pinIds, ver.id]);
+      const ok = await c.query(`select count(*)::int n from portal.pins where id = any($1::uuid[]) and version_id=$2 and not internal`, [input.pinIds, ver.id]);
       if (ok.rows[0].n !== new Set(input.pinIds).size) throw invalid({ pinIds: "Pins must belong to this version." });
     }
     const at = now();
+    // Revisions are due the same working day (AGENCY_DECISIONS.md).
+    const fixBy = input.outcome === "changes_requested" ? await revisionDue(ctx.accountId, at, c) : null;
     await c.query(
-      `insert into portal.decisions(version_id, deliverable_id, outcome, note, pin_ids, decided_by, decided_at) values ($1,$2,$3,$4,$5,$6,$7)`,
-      [ver.id, d.id, input.outcome, input.note, input.pinIds, ctx.user.id, at],
+      `insert into portal.decisions(version_id, deliverable_id, outcome, note, pin_ids, decided_by, decided_at, revision_due_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [ver.id, d.id, input.outcome, input.note, input.pinIds, ctx.user.id, at, fixBy],
     );
     await c.query(`update portal.versions set status=$2 where id=$1`, [ver.id, input.outcome]);
-    await c.query(`update portal.deliverables set revision=revision+1, released_version_id = case when $2 then $3::uuid else released_version_id end where id=$1`, [d.id, input.outcome === "approved", ver.id]);
+    await c.query(`update portal.deliverables set revision=revision+1, released_version_id = case when $2 then $3::uuid else released_version_id end, revision_due_at=$4, stage='making' where id=$1`, [d.id, input.outcome === "approved", ver.id, fixBy]);
+    await syncTaskFromCreatives(c, d.task_id, at);
     await c.query(`update portal.blockers set resolved_at=$2, resolution='Decision recorded' where episode_key like $1 and resolved_at is null`, [`review:${ver.id}:%`, at]);
     await c.query(`update portal.outbox set status='cancelled' where status='pending' and dedupe_key like $1 and dedupe_key not like '%:decided:%'`, [`review:${ver.id}:%`]);
     const label = input.outcome === "approved" ? `V${ver.seq} approved` : `Changes requested on V${ver.seq}`;
     await logActivity(c, { tenantId: ctx.tenantId, accountId: ctx.accountId, projectId: d.project_id, actorId: ctx.user.id, kind: `version.${input.outcome}`, subjectKind: "version", subjectId: ver.id, summary: `${label}: ${d.title}` });
-    const agency = (await c.query<{ user_id: string }>(`select submitted_by user_id from portal.versions where id=$1`, [ver.id])).rows.map((r) => r.user_id);
+    const agency = (await c.query<{ user_id: string }>(`select submitted_by user_id from portal.versions where id=$1 union select owner_user_id from portal.deliverables where id=$2 and owner_user_id is not null`, [ver.id, d.id])).rows.map((r) => r.user_id);
     await queueNotice(c, {
       tenantId: ctx.tenantId, accountId: ctx.accountId, userIds: [...(await accountPMs(c, ctx.accountId, ctx.tenantId)), ...agency], kind: `review.${input.outcome}`,
       title: `${label}: ${d.title}`, body: `${ctx.user.displayName}: ${input.note || "Approved."}`,
-      link: `/w/${ctx.accountId}/approvals/${d.id}?version=${ver.id}`, eventKey: `review:${ver.id}:decided:${input.outcome}`,
+      link: `/agency/production?client=${ctx.accountId}&creative=${d.id}`, eventKey: `review:${ver.id}:decided:${input.outcome}`,
     });
     return { deliverableId: d.id, versionId: ver.id, seq: ver.seq, outcome: input.outcome, decidedAt: at.toISOString(), decidedBy: ctx.user.displayName, revision: cur.revision + 1 };
   });

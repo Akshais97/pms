@@ -2,14 +2,15 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errMsg, newRequestId, ApiClientError } from "@/lib/client/api";
+import { Ask } from "./Ask";
 import { useAccount } from "./Shell";
 import { Empty, SideBadge, When } from "./ui";
+import { isoToZoned, zonedToIso } from "@/lib/shared/zoned";
 
-type Blocker = { id: string; side: string; cause: string; next_action: string; due_at: string; opened_at: string; resolved_at: string | null; resolution: string | null };
+type Blocker = { id: string; side: string; cause: string; next_action: string; due_at: string; opened_at: string; resolved_at: string | null; resolution: string | null; disputed_at: string | null; dispute_note: string | null; dispute_answer: string | null; dispute_closed_at: string | null; corrected_at: string | null };
 type Task = { id: string; title: string; project: string; agreed: string | null; original: string | null; actual: string | null };
 type Proposal = { id: string; task_id: string; title: string; project: string; proposed_due: string; previous_due: string | null; reason: string; revision: number; proposer: string; created_at: string };
 
-const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
 function useRefresh() {
   const qc = useQueryClient();
@@ -18,6 +19,7 @@ function useRefresh() {
     qc.invalidateQueries({ queryKey: ["timeline", accountId] });
     qc.invalidateQueries({ queryKey: ["dates", accountId] });
     qc.invalidateQueries({ queryKey: ["inbox", accountId] });
+    qc.invalidateQueries({ queryKey: ["overview", accountId] });
   };
 }
 
@@ -27,10 +29,10 @@ export function BlockersPanel({ blockers, tasks }: { blockers: Blocker[]; tasks:
   const projects = useQuery({ queryKey: ["projects", acct.accountId], queryFn: () => api<{ items: { id: string; name: string }[] }>(`/api/portal/clients/${acct.accountId}/projects`) });
   const plist = projects.data?.items ?? [];
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState(() => ({ projectId: "", taskId: "", side: acct.isAgency ? "agency" : "client", cause: "", nextAction: "", dueAt: toLocalInput(new Date(Date.now() + 2 * 86400000)) }));
+  const [form, setForm] = useState(() => ({ projectId: "", taskId: "", side: acct.isAgency ? "agency" : "client", cause: "", nextAction: "", dueAt: isoToZoned(new Date(Date.now() + 2 * 86400000), acct.timezone) }));
   const [rid, setRid] = useState(newRequestId);
   const raise = useMutation({
-    mutationFn: () => api(`/api/portal/clients/${acct.accountId}/blockers`, { method: "POST", json: { requestId: rid, projectId: form.projectId, taskId: form.taskId || null, side: form.side, cause: form.cause, nextAction: form.nextAction, dueAt: new Date(form.dueAt).toISOString() } }),
+    mutationFn: () => api(`/api/portal/clients/${acct.accountId}/blockers`, { method: "POST", json: { requestId: rid, projectId: form.projectId, taskId: form.taskId || null, side: form.side, cause: form.cause, nextAction: form.nextAction, dueAt: zonedToIso(form.dueAt, acct.timezone) ?? "" } }),
     onSuccess: () => {
       setRid(newRequestId());
       setOpen(false);
@@ -85,12 +87,14 @@ export function BlockersPanel({ blockers, tasks }: { blockers: Blocker[]; tasks:
       {blockers.length === 0 ? <Empty>No blockers on record.</Empty> : (
         <ul className="list">
           {[...openOnes, ...closed].map((b) => (
-            <li key={b.id}>
+            <li key={b.id} id={`blocker-${b.id}`} tabIndex={-1}>
               <div className="spread">
                 <div className="row"><span className={`badge ${b.resolved_at ? "green" : "red"}`}>{b.resolved_at ? "Resolved" : "Open"}</span><SideBadge side={b.side} /><strong>{b.cause}</strong></div>
                 {!b.resolved_at && resolving !== b.id && (acct.isAgency || b.side === "client") && <button className="btn sm" onClick={() => { setResolving(b.id); setResolution(""); }}>Mark resolved</button>}
               </div>
-              <div className="small muted">Needed by <When at={b.due_at} tz={acct.timezone} /> · opened <When at={b.opened_at} tz={acct.timezone} />{b.resolved_at ? <> · resolved <When at={b.resolved_at} tz={acct.timezone} /> ({b.resolution})</> : <> · next: {b.next_action}</>}</div>
+              <div className="small muted">Needed by <When at={b.due_at} tz={acct.timezone} /> · opened <When at={b.opened_at} tz={acct.timezone} />{b.resolved_at ? <> · resolved <When at={b.resolved_at} tz={acct.timezone} /> ({b.resolution})</> : <> · next: {b.next_action}</>}{b.corrected_at && <> · corrected by the agency <When at={b.corrected_at} tz={acct.timezone} dateOnly /></>}</div>
+              {b.dispute_note && <div className="small" style={{ marginTop: 6 }}><strong>{acct.isAgency ? "The client" : "Your team"} questioned this:</strong> {b.dispute_note}{b.dispute_answer ? <div><strong>Agency:</strong> {b.dispute_answer}</div> : !b.dispute_closed_at && <span className="badge warn" style={{ marginLeft: 6 }}>Waiting for the agency</span>}</div>}
+              {!acct.isAgency && !(b.disputed_at && !b.dispute_closed_at) && <div style={{ marginTop: 8 }}><Ask open="This isn’t right" label="What is wrong with this record?" send="Send to agency" path={`/api/portal/clients/${acct.accountId}/blockers/${b.id}/dispute`} body={(note) => ({ note })} refresh={[["timeline", acct.accountId]]} /></div>}
               {resolving === b.id && (
                 <form className="row" style={{ marginTop: 8 }} onSubmit={(e) => { e.preventDefault(); resolve.mutate(b.id); }}>
                   <label className="sr-only" htmlFor={`res-${b.id}`}>How was it resolved?</label>
@@ -115,7 +119,7 @@ export function DatesPanel({ tasks }: { tasks: Task[] }) {
   const [form, setForm] = useState({ taskId: "", proposedDue: "", reason: "" });
   const [rid, setRid] = useState(newRequestId);
   const propose = useMutation({
-    mutationFn: () => api(`/api/portal/clients/${acct.accountId}/tasks/${form.taskId}/date-proposals`, { method: "POST", json: { requestId: rid, proposedDue: new Date(form.proposedDue).toISOString(), reason: form.reason } }),
+    mutationFn: () => api(`/api/portal/clients/${acct.accountId}/tasks/${form.taskId}/date-proposals`, { method: "POST", json: { requestId: rid, proposedDue: zonedToIso(form.proposedDue, acct.timezone) ?? "", reason: form.reason } }),
     onSuccess: () => { setRid(newRequestId()); setForm({ taskId: "", proposedDue: "", reason: "" }); refresh(); },
   });
   const [note, setNote] = useState<Record<string, string>>({});

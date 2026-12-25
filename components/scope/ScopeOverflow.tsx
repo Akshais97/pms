@@ -7,7 +7,7 @@ import { explain, ledger, overflows, units, type Overflow, type ScopeLine } from
 import "./scope.css";
 
 const TILT = [7, -5, 9, -8, 5, -6];
-export function ScopeOverflow({ lines, preview }: { lines: ScopeLine[]; preview: boolean }) {
+export function ScopeOverflow({ lines }: { lines: ScopeLine[] }) {
   const delivered = lines.reduce((sum, line) => sum + line.delivered, 0);
   const authorised = lines.reduce((sum, line) => sum + ledger(line).authorised, 0);
   const alarms = overflows(lines);
@@ -37,7 +37,7 @@ export function ScopeOverflow({ lines, preview }: { lines: ScopeLine[]; preview:
             <div>
               <h3>{alarm.line.category} · {units(alarm.units)} beyond scope</h3>
               <ul className="so-facts">{explain(alarm).map(fact => <li key={fact}>{fact}</li>)}</ul>
-              {!preview && <a className="btn sm" href="#change-requests">{alarm.line.pending ? "View pending quote" : "View change requests"}</a>}
+              {<a className="btn sm" href="#change-requests">{alarm.line.pending ? "View pending quote" : "View change requests"}</a>}
             </div>
           </article>)}
         </div>

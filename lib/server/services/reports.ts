@@ -7,6 +7,7 @@ import { q } from "../db";
 import { VISIBLE_PROJECT_SQL } from "../access";
 import { Temporal } from "@js-temporal/polyfill";
 import { collaborationReport } from "./collaboration";
+import { monthRange, performance } from "./social-reports";
 
 export type ReportFilters = { period: { from: Date; to: Date }; projectId?: string };
 
@@ -61,7 +62,6 @@ export async function exportCsv(ctx: AccessCtx, f: ReportFilters) {
     ["summary", "first_pass_approval", pct(m.firstPassApproval), m.firstPassApproval?.numerator ?? "", m.firstPassApproval?.denominator ?? ""],
     ["summary", "on_time_inputs", pct(m.onTimeInputs), m.onTimeInputs?.numerator ?? "", m.onTimeInputs?.denominator ?? ""],
     ["summary", "mean_approval_hours", m.meanApprovalHours ? m.meanApprovalHours.value.toFixed(1) : "No eligible items", "", m.meanApprovalHours?.sample ?? ""],
-    ["summary", "performance", "Not connected", "", ""],
     [],
     ["decision_id", "deliverable", "version", "outcome", "decided_at", "decided_by", "project"],
   ];
@@ -73,6 +73,15 @@ export async function exportCsv(ctx: AccessCtx, f: ReportFilters) {
     [ctx.tenantId, ctx.accountId, ctx.isAgency, f.projectId ?? null, f.period.from, f.period.to],
   );
   for (const d of decisions) rows.push([d.id, d.title, `V${d.seq}`, d.outcome, d.decided_at, d.display_name, d.name]);
+  // Channel performance: the published report figures for the months in this period (same query as the page and assistant).
+  const months = monthRange(f.period.from, f.period.to, ctx.timezone);
+  const perf = await performance(ctx, months.from, months.to);
+  rows.push([], ["performance_period", "platform", "metric", "value", "unit", "previous_period", "previous_value", "source_page", "report_id"]);
+  if (!perf.latest) rows.push([`${months.from}..${months.to}`, "", "No published performance report", "", "", "", "", "", ""]);
+  for (const m of perf.months.flatMap((x) => x.metrics)) {
+    const cmp = m.period === perf.latest ? perf.comparison.find((c) => c.platform === m.platform && c.key === m.key) : undefined;
+    rows.push([m.period, m.platform, m.label, m.value, m.unit, cmp?.previousPeriod ?? "", cmp?.previous ?? "", m.page ?? "", m.reportId]);
+  }
   const csv = rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
   return new Response(csv, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="report-${localDate(f.period.from, ctx.timezone)}.csv"`, "Cache-Control": "no-store" } });
 }

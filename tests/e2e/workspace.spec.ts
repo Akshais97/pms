@@ -28,10 +28,8 @@ test("workspace theme, pinned navigation, search and mobile chat",async({browser
     await nav.getByRole("searchbox").fill("timeline");
     await nav.getByRole("link",{name:"Timeline & Blockers"}).click();
     await expect(page).toHaveURL(/timeline$/);
-    await expect(page.getByRole("button",{name:"Preview",exact:true})).toBeEnabled();
-    await page.locator("main select").first().selectOption({index:1});
-    await page.getByRole("button",{name:"Preview",exact:true}).click();
-    await expect(page.getByRole("heading",{name:"Would move"})).toBeVisible();
+    // What-if scheduling now lives on the Gantt, separate from the shared timeline.
+    await expect(page.getByRole("heading",{name:"Would move"})).toHaveCount(0);
     await page.setViewportSize({width:390,height:844});
     await page.goto("/w/"+accountId+"/inbox?tab=chats");
     await page.locator(".inbox-conversations .list button").first().click();

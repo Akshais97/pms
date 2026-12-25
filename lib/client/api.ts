@@ -8,7 +8,11 @@ export class ApiClientError extends Error {
 
 let refreshing: Promise<boolean> | null = null;
 export async function tryRefresh() {
-  refreshing ??= fetch("/api/auth/refresh", { method: "POST" }).then((r) => r.ok).finally(() => setTimeout(() => (refreshing = null), 0));
+  refreshing ??= fetch("/api/auth/refresh", { method: "POST" })
+    .catch(() => { throw new ApiClientError(0, "offline", "We couldn't reach the server. Check your connection and try again."); })
+    // Only a clear "no" ends the session. A server that is struggling leaves the person where they are.
+    .then((r) => { if (r.status >= 500) throw new ApiClientError(r.status, "auth_unavailable", "Sign-in isn't answering right now. Nothing is lost. Try again in a moment."); return r.ok; })
+    .finally(() => setTimeout(() => (refreshing = null), 0));
   return refreshing;
 }
 
@@ -55,8 +59,8 @@ export function newRequestId() {
 export const errMsg = (e: unknown) => (e instanceof ApiClientError ? e.message : "Something went wrong. Try again.");
 
 /** Upload one file through the guarded intent → content → verify flow. Returns the clean file id. */
-export async function uploadFile(accountId: string, file: File, purpose: "brief" | "version" | "reference" | "brand") {
-  const intent = await api<{ id: string; uploadUrl: string; uploadMethod?: "PUT" | "POST" }>(`/api/portal/clients/${accountId}/uploads`, { method: "POST", json: { filename: file.name, mime: file.type, bytes: file.size, purpose } });
+export async function uploadFile(accountId: string, file: File, purpose: "brief" | "version" | "reference" | "brand" | "comment", type = file.type) {
+  const intent = await api<{ id: string; uploadUrl: string; uploadMethod?: "PUT" | "POST" }>(`/api/portal/clients/${accountId}/uploads`, { method: "POST", json: { filename: file.name, mime: type, bytes: file.size, purpose } });
   if (intent.uploadMethod === "PUT") {
     // Straight to private storage with a one-time signed URL (hosted deployments).
     let ok = false;

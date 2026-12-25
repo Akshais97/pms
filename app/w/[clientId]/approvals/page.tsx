@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { inPage } from "@/lib/client/in-page";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/client/api";
 import { useAccount } from "@/components/Shell";
@@ -12,7 +13,6 @@ type Row = { id: string; title: string; category: string; project_name: string; 
 export default function ApprovalsPage() {
   const acct = useAccount();
   const sp = useSearchParams();
-  const router = useRouter();
   const tab = sp.get("tab") === "history" ? "history" : "pending";
   const q = useQuery({ queryKey: ["reviews", acct.accountId], queryFn: () => api<{ pending: Row[]; history: Row[] }>(`/api/portal/clients/${acct.accountId}/reviews`), refetchInterval: 30_000 });
   const rows = q.data ? q.data[tab] : [];
@@ -21,8 +21,8 @@ export default function ApprovalsPage() {
     <>
       <PageHead eyebrow="Approvals" title="Approval Studio" />
       <div className="tabs" role="tablist" aria-label="Reviews">
-        <button role="tab" className="tab" aria-selected={tab === "pending"} onClick={() => router.replace(`${base}/approvals`)}>Pending review{q.data?.pending.length ? <span className="count">{q.data.pending.length}</span> : null}</button>
-        <button role="tab" className="tab" aria-selected={tab === "history"} onClick={() => router.replace(`${base}/approvals?tab=history`)}>Approved & history</button>
+        <button role="tab" className="tab" aria-selected={tab === "pending"} onClick={() => inPage.replace(`${base}/approvals`)}>Pending review{q.data?.pending.length ? <span className="count">{q.data.pending.length}</span> : null}</button>
+        <button role="tab" className="tab" aria-selected={tab === "history"} onClick={() => inPage.replace(`${base}/approvals?tab=history`)}>Approved & history</button>
       </div>
       <div style={{ marginTop: 16 }}>
         {q.isLoading && <Loading />}

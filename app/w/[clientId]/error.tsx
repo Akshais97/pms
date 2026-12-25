@@ -1,7 +1,7 @@
 "use client";
 import { useEffect } from "react";
 
-export default function WorkspaceError({ error, reset }: { error: Error; reset: () => void }) {
+export default function WorkspaceError({ error, retry }: { error: Error; retry: () => void }) {
   // A tab opened before a rebuild can refer to a route bundle that no longer exists.
   const stale = /ChunkLoadError|loading chunk|failed to load chunk|dynamically imported module/i.test(error.name + " " + error.message);
   useEffect(() => {
@@ -18,7 +18,7 @@ export default function WorkspaceError({ error, reset }: { error: Error; reset: 
       <div className="stack">
         <span>{stale ? "The page files could not be loaded. Reload to get the latest version." : "This page couldn’t load."}</span>
         <div className="row">
-          {!stale && <button className="btn sm" onClick={reset}>Try again</button>}
+          {!stale && <button className="btn sm" onClick={() => retry()}>Try again</button>}
           <button className="btn sm" onClick={() => window.location.reload()}>Reload page</button>
         </div>
       </div>

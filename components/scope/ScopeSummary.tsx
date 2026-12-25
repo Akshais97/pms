@@ -6,7 +6,7 @@ import { ScopeOverflow } from "./ScopeOverflow";
 import { explain, ledger, overflows, type ScopeLine } from "./scope";
 
 type MonthlyLine = ScopeLine & { period: string };
-type Props = { records: MonthlyLine[]; timezone: string; previewOverflow?: boolean };
+type Props = { records: MonthlyLine[]; timezone: string; month?: string; onMonth?: (month: string) => void };
 
 function monthName(period: string) {
   return new Date(period + "-01T00:00:00Z").toLocaleDateString("en-GB", {
@@ -14,30 +14,20 @@ function monthName(period: string) {
   });
 }
 
-const februaryRemaining = new Map([["posts", 2], ["reels", 1], ["stories", 1]]);
-
-// Apply the preview once, after month selection. Do not carry live quote data
-// into the example or send the displayed quantities to the request forms.
-function displayLines(records: MonthlyLine[], month: string, preview: boolean) {
-  return records.filter(row => row.period === month).map((row, index) => {
-    const { id, category, original, approvedExtras } = row;
-    const line = preview ? {
-      id, category, original, approvedExtras, period: month,
-      delivered: month === "2027-02"
-        ? Math.max(0, original + approvedExtras - (februaryRemaining.get(category.toLowerCase()) ?? 0))
-        : original + approvedExtras + Math.max(0, 2 - index),
-    } : row;
-    return { ...line, ...ledger(line) };
-  });
+// The ledger rows are the only source: the table, both charts and the assistant read the same numbers.
+function displayLines(records: MonthlyLine[], month: string) {
+  return records.filter(row => row.period === month).map(row => ({ ...row, ...ledger(row) }));
 }
 
-export function ScopeSummary({ records, timezone, previewOverflow: preview = false }: Props) {
-  const [picked, setPicked] = useState("");
+export function ScopeSummary({ records, timezone, month: controlled, onMonth }: Props) {
+  const [own, setOwn] = useState("");
+  const picked = controlled ?? own;
+  const setPicked = onMonth ?? setOwn;
   const months = [...new Set(records.map(row => row.period))].sort().reverse();
   const current = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone }).format(new Date()).slice(0, 7);
   const month = months.includes(picked) ? picked : months.find(m => m <= current) ?? months.at(-1);
   if (!month) return null;
-  const lines = displayLines(records, month, preview);
+  const lines = displayLines(records, month);
 
   return (
     <>
@@ -48,7 +38,7 @@ export function ScopeSummary({ records, timezone, previewOverflow: preview = fal
           </select>
         </div>
       )}
-      {!preview && overflows(lines).map(alarm => (
+      {overflows(lines).map(alarm => (
         <section className="alert warn" key={alarm.line.id} aria-label="Work beyond approved scope">
           <div><strong>{alarm.line.category} · {alarm.units} delivered beyond approved scope</strong>
             <ul style={{ margin: "4px 0 0" }}>{explain(alarm).map(fact => <li key={fact}>{fact}</li>)}</ul>
@@ -58,7 +48,7 @@ export function ScopeSummary({ records, timezone, previewOverflow: preview = fal
       ))}
       <ScopeBars lines={lines} timezone={timezone} />
       <div className="card so-ledger">
-        <table className="table" aria-label={`${preview ? "Delivery preview" : "Live deliveries"}, ${monthName(month)}`}>
+        <table className="table" aria-label={`Live deliveries, ${monthName(month)}`}>
           <thead><tr><th>Month</th><th>Type</th><th>Contracted</th><th>Approved extras</th><th>Authorised</th><th>Delivered</th><th>Remaining</th><th>Original fulfilment</th><th>Unauthorised</th></tr></thead>
           <tbody>
             {lines.map(line => (
@@ -77,7 +67,7 @@ export function ScopeSummary({ records, timezone, previewOverflow: preview = fal
           </tbody>
         </table>
       </div>
-      <ScopeOverflow lines={lines} preview={preview} />
+      <ScopeOverflow lines={lines} />
     </>
   );
 }

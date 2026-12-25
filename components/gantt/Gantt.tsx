@@ -40,7 +40,7 @@ export function Gantt({ tasks, calendar, today, moves, onMoves, demo }: Props) {
     const spans = Object.values(base.spans);
     let from = Math.min(today, ...spans.map((s) => s.start), ...tasks.flatMap((t) => t.original ? [t.original.start] : [])) - 3;
     while (weekday(from) !== 1) from--;
-    const to = Math.max(today, ...spans.map((s) => s.end), ...Object.values(now.spans).map((s) => s.end));
+    const to = Math.max(today, ...tasks.flatMap((t) => t.realistic ?? []), ...spans.map((s) => s.end), ...Object.values(now.spans).map((s) => s.end));
     return [from, to + 14];
   }, [base, now, tasks, today]);
   const x = (d: Day) => (d - first) * W;
@@ -176,7 +176,7 @@ export function Gantt({ tasks, calendar, today, moves, onMoves, demo }: Props) {
         <button type="button" className="btn sm" onClick={() => toToday(true)}><LocateFixed size={15} aria-hidden /> {demo ? "Brief deadline" : "Today"}</button>
         <span className="gt-legend small muted">
           <span><i data-k="agency" /> Agency</span><span><i data-k="client" /> Client</span><span><i data-k="done" /> Finished</span>
-          <span><i data-k="original" /> Original finish</span>{tasks.some(t => t.agreed !== undefined) && <span><i data-k="agreed" /> Agreed revision</span>}<span><i data-k="ghost" /> Forecast</span><span><i data-k="moved" /> What-if</span>
+          <span><i data-k="original" /> Original finish</span>{tasks.some(t => t.agreed !== undefined) && <span><i data-k="agreed" /> Agreed revision</span>}{tasks.some(t => t.realistic !== undefined) && <span><i data-k="real" /> Realistic finish</span>}<span><i data-k="ghost" /> Forecast</span><span><i data-k="moved" /> What-if</span>
         </span>
         <button type="button" className="btn sm" disabled={!diff.changed.length} onClick={() => { onMoves({}); setSaid("Every bar is back on its forecast."); }}><RotateCcw size={15} aria-hidden /> Reset</button>
       </div>
@@ -219,17 +219,18 @@ export function Gantt({ tasks, calendar, today, moves, onMoves, demo }: Props) {
                 const s = now.spans[t.id], was = base.spans[t.id], change = moved.get(t.id);
                 const kind = t.actual !== undefined ? "done" : t.fixed ? "fixed" : t.started ? "started" : "open";
                 const size = (s.end - s.start + 1) * W;
-                const about = kind === "done" ? `finished ${long(s.end)}` : kind === "fixed" ? `fixed date, ${long(s.start)}` : `${long(s.start)} to ${long(s.end)}, ${days(s.days)}`;
+                const real = t.realistic !== undefined ? `. Realistic finish ${long(t.realistic)}` : "", about = kind === "done" ? `finished ${long(s.end)}` : kind === "fixed" ? `fixed date, ${long(s.start)}` : `${long(s.start)} to ${long(s.end)}, ${days(s.days)}`;
                 return (
                   <li key={t.id} style={{ height: row.get(t.id)!.height }} data-picked={picked === t.id || undefined}>
                     {t.original && <i className="gt-original" style={{ left: x(t.original.end + 1) }} title={`Original finish ${short(t.original.end)}`} aria-hidden />}
                     {t.agreed !== undefined && <i className="gt-original gt-agreed" style={{ left: x(t.agreed + 1) }} title={`Agreed finish ${short(t.agreed)}`} aria-hidden />}
+                    {t.realistic !== undefined && <i className="gt-real" style={{ left: x(t.realistic + 1) }} title={`Realistic finish ${short(t.realistic)}`} aria-hidden />}
                     {change && <i className="gt-ghost" style={{ left: x(was.start), width: (was.end - was.start + 1) * W }} aria-hidden />}
                     <button
                       type="button" id={`${uid}-${t.id}`} className="gt-task" data-kind={kind} data-side={t.side}
                       data-moved={change ? "" : undefined} data-active={drag?.id === t.id || undefined} data-grab={canSlide(t) ? "" : undefined}
                       style={{ transform: `translateX(${kind === "fixed" ? x(s.start) + W / 2 - 14 : x(s.start)}px)`, width: kind === "fixed" ? 28 : size }}
-                      aria-label={`${t.title}, ${t.side}: ${about}${change?.by ? `. What-if, ${days(Math.abs(change.by))} ${change.by > 0 ? "later" : "earlier"}` : ""}`}
+                      aria-label={`${t.title}, ${t.side}: ${about}${change?.by ? `. What-if, ${days(Math.abs(change.by))} ${change.by > 0 ? "later" : "earlier"}` : ""}${real}`}
                       aria-describedby={open(t) ? `${uid}-help` : undefined}
                       onPointerDown={(e) => press(t, e)} onKeyDown={(e) => keys(t, e)} onFocus={() => setPicked(t.id)}
                     >

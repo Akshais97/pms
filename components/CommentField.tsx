@@ -1,12 +1,12 @@
 "use client";
 // Adapted from Marketerp/files/app/review/conversation.tsx. IDs come from account membership.
 import { useRef, useState } from "react";
-import { splitMentions } from "@/lib/shared/mentions";
+import { richText, safeHref } from "@/lib/shared/rich-text";
 
 type Member = {id:string; name:string};
-export function CommentField({body,change,people,mentions,tag,label,focus,disabled}:{
+export function CommentField({body,change,people,mentions,tag,label,focus,disabled,optional}:{
   body:string; change:(value:string)=>void; people:Member[]; mentions:string[]; tag:(ids:string[])=>void;
-  label:string; focus?:boolean; disabled?:boolean;
+  label:string; focus?:boolean; disabled?:boolean; optional?:boolean;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const [cursor, setCursor] = useState(-1);
@@ -25,7 +25,7 @@ export function CommentField({body,change,people,mentions,tag,label,focus,disabl
     requestAnimationFrame(()=>{field.current?.focus(); field.current?.setSelectionRange(end,end);});
   }
   return <div className="comment-field">
-    <textarea ref={field} className="input" autoFocus={focus} required disabled={disabled}
+    <textarea ref={field} className="input" autoFocus={focus} required={!optional} disabled={disabled}
       aria-label={label} placeholder={label==="Comment"?"Leave feedback or @mention someone…":"Write a message or @mention someone…"}
       value={body} maxLength={5000} onSelect={e=>{setCursor(e.currentTarget.selectionStart);setIndex(0);}}
       onChange={e=>{
@@ -36,6 +36,13 @@ export function CommentField({body,change,people,mentions,tag,label,focus,disabl
           return !name || !body.includes("@"+name) || text.includes("@"+name);
         }));
         setCursor(e.target.selectionStart);setIndex(0);
+      }}
+      onPaste={e=>{
+        // An address pasted over selected words turns them into a link.
+        const el=e.currentTarget, words=body.slice(el.selectionStart,el.selectionEnd), raw=e.clipboardData.getData("text/plain").trim(), href=/\s/.test(raw)?null:safeHref(raw);
+        if(!words.trim() || /[[\]\n]/.test(words) || !href)return;
+        e.preventDefault();
+        change(body.slice(0,el.selectionStart)+linkText(words,href)+body.slice(el.selectionEnd));
       }}
       onKeyDown={e=>{
         if(e.nativeEvent.isComposing)return;
@@ -55,5 +62,18 @@ export function CommentField({body,change,people,mentions,tag,label,focus,disabl
 }
 
 export function MessageBody({text,people}: {text:string; people:Member[]}) {
-  return <span className="comment-text">{splitMentions(text,people.map(p=>p.name)).map((s,i)=>i%2?<mark key={i}>{s}</mark>:s)}</span>;
+  return <span className="comment-text">{richText(text,people.map(p=>p.name)).map((s,i)=>s.kind==="mention"?<mark key={i}>{s.text}</mark>:s.kind==="link"?<TextLink key={i} text={s.text} href={s.href}/>:s.text)}</span>;
+}
+
+/** `[words](address)`, or the bare address when there are no words. */
+export const linkText = (words:string, href:string) => {
+  const safe = href.replaceAll("(","%28").replaceAll(")","%29");
+  return words ? `[${words.replace(/[[\]\n]/g," ")}](${safe})` : safe;
+};
+
+function TextLink({text,href}:{text:string; href:string}) {
+  // Pages of this portal open here; anything else opens beside it.
+  const home = typeof window!=="undefined" && href.startsWith(window.location.origin+"/") ? href.slice(window.location.origin.length) : href.startsWith("/") ? href : null;
+  const shown = text!==href ? text : home ? (/[?&]m=/.test(home) ? "Link to a message" : home) : text.replace(/^https?:\/\/(www\.)?/,"").replace(/\/$/,"");
+  return <a href={home ?? href} title={home ? undefined : href} {...(home ? {} : {target:"_blank",rel:"noopener noreferrer"})}>{shown.length>70 ? shown.slice(0,69)+"…" : shown}</a>;
 }

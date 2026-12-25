@@ -17,7 +17,7 @@ export function SharingPanel() {
   const flip = useMutation({
     mutationFn: (v: { kind: "projects" | "tasks"; id: string; on: boolean }) =>
       api(`/api/portal/clients/${acct.accountId}/${v.kind}/${v.id}/sharing`, { method: "POST", json: { requestId: newRequestId(), ...(v.kind === "projects" ? { published: v.on } : { shared: v.on }) } }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: key }); qc.invalidateQueries({ queryKey: ["projects", acct.accountId] }); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: key }); qc.invalidateQueries({ queryKey: ["projects", acct.accountId] }); qc.invalidateQueries({ queryKey: ["agency"] }); },
   });
   return (
     <section className="card stack" aria-labelledby="sh">

@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest, after } from "next/server";
 import type { z } from "zod";
 import { requireUser, type SessionUser } from "./auth";
 import { resolveAccount, type AccessCtx } from "./access";
+import { agencyCtx, type AgencyCtx } from "./agency";
 import { ApiError, errorResponse, invalid } from "./errors";
 import { now } from "./clock";
 
@@ -52,6 +53,11 @@ export function accountRoute<P extends { clientId: string }>(fn: (req: NextReque
     const ctx = await resolveAccount(user, params.clientId);
     return fn(req, ctx, params);
   });
+}
+
+/** Agency workspace routes read across clients. They answer 404 to client users, like any unknown address. */
+export function agencyRoute<P extends Record<string, string> = Record<string, string>>(fn: (req: NextRequest, a: AgencyCtx, params: P) => Promise<unknown>) {
+  return route<P>(async (req, params) => fn(req, await agencyCtx(await requireUser()), params));
 }
 
 export async function body<S extends z.ZodTypeAny>(req: NextRequest, schema: S): Promise<z.infer<S>> {

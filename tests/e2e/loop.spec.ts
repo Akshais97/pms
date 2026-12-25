@@ -5,7 +5,7 @@ import { expectNoRawErrors, pngFile, signIn } from "./helpers";
 
 /**
  * T02 + T04 end to end, in three separate browser sessions (contributor, approver, agency PM):
- * brief → receipt → PM accepts → V1 published → pinned feedback → changes → V2 → stale-tab conflict → approval,
+ * brief → receipt → PM accepts → V1 → brand review by a second person → release → pinned feedback → changes → V2 → stale-tab conflict → approval,
  * then persisted history is re-read in a fresh session.
  */
 test("brief to approved V2 across separate sessions", async ({ browser }) => {
@@ -13,6 +13,7 @@ test("brief to approved V2 across separate sessions", async ({ browser }) => {
   const contributor = await signIn(browser, "a-contributor");
   const approver = await signIn(browser, "a-approver");
   const pm = await signIn(browser, "pm", { account: "Test Client A" });
+  const brand = await signIn(browser, "staff", { account: "Test Client A" });
   const A = contributor.accountId;
   expect(approver.accountId).toBe(A);
   expect(pm.accountId).toBe(A);
@@ -34,23 +35,34 @@ test("brief to approved V2 across separate sessions", async ({ browser }) => {
 
   // ── Agency PM (own session) accepts the brief, then creates and publishes V1.
   const p = pm.page;
-  await p.goto(`/w/${A}/agency`);
-  const intake = p.getByRole("region", { name: "Brief intake" });
-  await intake.getByRole("button", { name: "Review" }).click();
-  await expect(intake.getByText(/Collections/).first()).toBeVisible();
-  await intake.getByRole("button", { name: "Record review" }).click();
-  await expect(intake.getByText("Accepted")).toBeVisible();
+  await p.goto(`/agency/intake?client=${A}`);
+  await p.getByRole("button", { name: /February 2027 monthly brief/ }).click();
+  const intake = p.getByRole("dialog", { name: "February 2027 monthly brief" });
+  await expect(intake.getByText("Winter linen capsule; festive knitwear")).toBeVisible();
+  await intake.getByRole("button", { name: "Accept brief" }).click();
+  await expect(intake.getByRole("heading", { name: "Assign the work" })).toBeVisible();
 
-  const desk = p.getByRole("region", { name: "Deliverables & versions" });
-  await desk.getByLabel("Project").selectOption({ label: "February 2027 campaign" });
-  await desk.getByLabel("New deliverable").fill("Carousel: winter linen");
-  await desk.getByRole("button", { name: "Create" }).click();
-  await expect(desk.getByText("Prepare V1")).toBeVisible();
+  await p.goto(`/agency/production?client=${A}`);
+  await p.getByRole("button", { name: "New creative" }).click();
+  const add = p.getByRole("dialog", { name: "New creative" });
+  await add.getByLabel("Project").selectOption({ label: "February 2027 campaign" });
+  await add.getByLabel("Name").fill("Carousel: winter linen");
+  await add.getByRole("button", { name: "Add creative" }).click();
+  const desk = p.getByRole("dialog", { name: "Carousel: winter linen" });
+  await expect(desk.getByRole("heading", { name: "Add the files" })).toBeVisible();
 
   const publishVersion = async (seq: number, colour: [number, number, number], note: string) => {
-    await desk.getByLabel("Files in slide order").setInputFiles([pngFile(`v${seq}-slide1.png`, colour), pngFile(`v${seq}-slide2.png`, [colour[2], colour[0], colour[1]])]);
-    if (note) await desk.getByLabel("Change note").fill(note);
-    await desk.getByRole("button", { name: "Prepare version" }).click();
+    await desk.locator('input[type="file"]').setInputFiles([pngFile(`v${seq}-slide1.png`, colour), pngFile(`v${seq}-slide2.png`, [colour[2], colour[0], colour[1]])]);
+    if (note) await desk.getByLabel("What changed").fill(note);
+    await desk.getByRole("button", { name: `Add V${seq}` }).click();
+    // Brand review comes first, and the person who prepared the version can't pass it.
+    await desk.getByRole("button", { name: "Send for review" }).click();
+    await expect(desk.getByText("You prepared this version, so someone else checks it.", { exact: false })).toBeVisible();
+    await expect(desk.getByRole("button", { name: "Pass to quality check" })).toHaveCount(0);
+    await brand.page.goto(p.url());
+    await brand.page.getByRole("button", { name: "Pass to quality check" }).click();
+    await expect(brand.page.getByText("Passed. Quality check is next.")).toBeVisible();
+    await p.reload();
     await expect(desk.getByText(`Quality Check for V${seq}`)).toBeVisible();
     for (const check of ["Scope and size", "Spelling and names", "Offer", "Brand colours", "Logo", "Product shape"]) {
       const control = desk.getByRole("button", { name: new RegExp(`^${check} `) });
@@ -60,11 +72,13 @@ test("brief to approved V2 across separate sessions", async ({ browser }) => {
       await expect(choices.getByRole("radio", { name: "Pass", exact: true })).toBeChecked();
     }
     await desk.getByRole("button", { name: "Sign off QA" }).click();
-    await expect(desk.getByText(`Publish V${seq} to the client`)).toBeVisible();
+    await expect(desk.getByRole("heading", { name: `Release V${seq} to the client` })).toBeVisible();
+    // Not visible to the client until it is released.
+    if (seq === 1) expect((await (await approver.page.request.get(`/api/portal/clients/${A}/deliverables`)).text())).not.toContain("winter linen");
     await desk.getByLabel("Approver").selectOption({ label: "Arjun (A approver)" });
-    await desk.getByLabel("Review due").fill("2027-01-08T17:00");
-    await desk.getByRole("button", { name: "Publish" }).click();
-    await expect(desk.getByText("Published. The approver has been notified.")).toBeVisible();
+    await desk.getByLabel("Decision needed by").fill("2027-01-08T17:00");
+    await desk.getByRole("button", { name: /^Release/ }).click();
+    await expect(desk.getByRole("heading", { name: "Waiting for Arjun (A approver)" })).toBeVisible();
   };
   await publishVersion(1, [35, 95, 75], "");
 
@@ -97,9 +111,9 @@ test("brief to approved V2 across separate sessions", async ({ browser }) => {
   // ── PM receives the mention and the change request; publishes V2.
   await p.goto(`/w/${A}/inbox?tab=mentions`);
   await expect(p.getByText(/Logo is too close|mentioned you/i).first()).toBeVisible();
-  await p.goto(`/w/${A}/agency`);
-  await desk.getByRole("button", { name: "Manage" }).first().click();
-  await expect(desk.getByText("Prepare V2")).toBeVisible();
+  await p.goto(`/agency/production?client=${A}`);
+  await p.getByRole("button", { name: "Open Carousel: winter linen" }).click();
+  await expect(desk.getByRole("heading", { name: "Arjun (A approver) asked for changes" })).toBeVisible();
   await publishVersion(2, [200, 80, 120], "Logo moved inward; slide 2 brightened");
 
   // ── Approver: two tabs of the same session on V2. Tab 1 approves; the stale tab 2 is refused with a recovery action.
@@ -157,5 +171,5 @@ test("brief to approved V2 across separate sessions", async ({ browser }) => {
   expect((await olderVersion.boundingBox())?.height).toBeLessThan(90);
   await phone.page.screenshot({ path: path.join(shots, "mobile-review.png"), fullPage: true });
 
-  for (const s of [contributor, approver, pm, fresh, phone]) await s.page.context().close();
+  for (const s of [contributor, approver, pm, brand, fresh, phone]) await s.page.context().close();
 });

@@ -21,6 +21,8 @@ export type GanttTask = {
   /** The first commitment. Stored once and never rewritten. */
   original?: { start: Day; end: Day };
   agreed?: Day;
+  /** Where past work says it will really end. Agency only; drawn, never planned with. */
+  realistic?: Day;
   baseline?: Span;
   /** Finished on this day. */
   actual?: Day;

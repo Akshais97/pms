@@ -1,11 +1,13 @@
 "use client";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { inPage } from "@/lib/client/in-page";
 import { useQuery } from "@tanstack/react-query";
 import { Download, Printer } from "lucide-react";
 import { api } from "@/lib/client/api";
 import { useAccount } from "@/components/Shell";
 import { PublishedReports } from "@/components/PublishedReports";
+import { ChannelPerformance } from "@/components/reports/ChannelPerformance";
 import { ErrorState, Loading, PageHead, Ratio, When } from "@/components/ui";
 
 import type { CollaborationReport } from "@/lib/server/services/collaboration";
@@ -93,7 +95,6 @@ function ReportSummary({ data, download, monthly, agency }: {
 export default function ReportsPage() {
   const acct = useAccount();
   const sp = useSearchParams();
-  const router = useRouter();
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone: acct.timezone }).format(new Date());
   const start = today.slice(0, 7) + "-01";
   const from = sp.get("from") || start;
@@ -109,7 +110,7 @@ export default function ReportsPage() {
     const p = new URLSearchParams(sp.toString());
     if (v) p.set(k, v);
     else p.delete(k);
-    router.replace(`?${p.toString()}`, { scroll: false });
+    inPage.replace(`?${p.toString()}`);
   };
   return (
     <>
@@ -156,10 +157,7 @@ export default function ReportsPage() {
                 </ul>
               ) : <p className="muted">Working calendar not configured.</p>}
             </section>
-            <section className="card">
-              <h2>Channel performance</h2>
-              <p className="muted">Not connected. Performance data appears here once your agency connects a reporting source.</p>
-            </section>
+            <ChannelPerformance from={from.slice(0, 7)} to={to.slice(0, 7)} />
           </div>
         </>
       )}

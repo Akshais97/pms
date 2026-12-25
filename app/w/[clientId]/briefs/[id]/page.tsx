@@ -6,14 +6,15 @@ import { useForm } from "react-hook-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Paperclip } from "lucide-react";
 import { api, ApiClientError, errMsg, newRequestId, uploadFile } from "@/lib/client/api";
+import { Ask } from "@/components/Ask";
 import { useAccount } from "@/components/Shell";
 import { ErrorState, Loading, PageHead, Success, When } from "@/components/ui";
 import { BRIEF_STATUS_LABEL, FIELD_LABELS, assessBrief, type MonthlyFields, type OneOffFields } from "@/lib/shared/brief";
 
 type Brief = {
-  id: string; title: string; kind: "monthly" | "one_off"; status: string; project_name: string; due_at: string | null; revision: number;
+  id: string; title: string; kind: "monthly" | "one_off"; status: string; project_name: string | null; due_at: string | null; revision: number;
   draft: Record<string, unknown> | null; draft_file_ids: string[]; first_receipt_at: string | null; complete_receipt_at: string | null; accepted_at: string | null;
-  clarification: { fields: string[]; reason: string } | null;
+  clarification: { fields: string[]; reason: string } | null; clarification_due_at: string | null; closed_at: string | null; closed_reason: string | null; amend_requested_at: string | null; amend_request: string | null;
   submissions: { id: string; seq: number; mode: string; missing: string[]; submitted_at: string; submitted_by: string }[];
   reviews: { id: string; outcome: string; accepted_fields: string[]; requested_fields: string[]; reason: string | null; decided_at: string; reviewer: string }[];
   files: { id: string; filename: string }[];
@@ -64,20 +65,23 @@ export default function BriefPage() {
   const b = q.data;
   return (
     <>
-      <PageHead eyebrow={`${b.project_name} · ${b.kind === "monthly" ? "Monthly campaign brief" : "One-off request"}`} title={b.title}>
+      <PageHead eyebrow={`${b.project_name ?? "New request"} · ${b.kind === "monthly" ? "Monthly campaign brief" : "One-off request"}`} title={b.title}>
         <span className={`badge ${b.status === "accepted" ? "green" : b.status === "clarification_requested" ? "warn" : ""}`}>{BRIEF_STATUS_LABEL[b.status]}</span>
       </PageHead>
       <div className="grid brief-columns">
         <div className="stack" style={{ minWidth: 0 }}>
           {b.clarification && b.status === "clarification_requested" && (
-            <div className="alert warn" role="status"><div><strong>Your agency needs more detail.</strong> {b.clarification.reason} <div className="small">Needed: {b.clarification.fields.map((f) => FIELD_LABELS[f] ?? f).join(", ")}{b.due_at && <> · by <When at={b.due_at} tz={acct.timezone} /></>}</div></div></div>
+            <div className="alert warn" role="status"><div><strong>Your agency needs more detail.</strong> {b.clarification.reason} <div className="small">Needed: {b.clarification.fields.map((f) => FIELD_LABELS[f] ?? f).join(", ")}{b.due_at && <> · by <When at={b.clarification_due_at ?? b.due_at} tz={acct.timezone} /></>}</div></div></div>
           )}
+          {b.closed_at && <div className="alert" role="status"><div><strong>{b.status === "declined" ? "Your agency declined this request." : "This brief was cancelled."}</strong> {b.closed_reason}<div className="small muted"><When at={b.closed_at} tz={acct.timezone} /></div></div></div>}
+          {b.amend_requested_at && <div className="alert" role="status"><div><strong>{acct.isAgency ? "The client asked to change this brief." : "Your agency has your change request."}</strong> {b.amend_request}</div></div>}
           {acct.isAgency ? <AgencyBriefView b={b} /> : <BriefForm b={b} queryKey={key} />}
         </div>
         <aside className="stack">
           <section className="card stack small">
             <h2>Record</h2>
             <div className="spread"><span>Due</span><When at={b.due_at} tz={acct.timezone} /></div>
+            {b.clarification_due_at && b.status === "clarification_requested" && <div className="spread"><span>More detail due</span><When at={b.clarification_due_at} tz={acct.timezone} /></div>}
             <div className="spread"><span>First received</span><When at={b.first_receipt_at} tz={acct.timezone} /></div>
             <div className="spread"><span>Complete received</span><When at={b.complete_receipt_at} tz={acct.timezone} /></div>
             <div className="spread"><span>Accepted by agency</span><When at={b.accepted_at} tz={acct.timezone} /></div>
@@ -117,8 +121,8 @@ function AgencyBriefView({ b }: { b: Brief }) {
   const acct = useAccount();
   return (
     <section className="card stack">
-      <p style={{ margin: 0 }}>Client drafts stay private until they&apos;re shared. Review received submissions on the Agency desk.</p>
-      <div><Link className="btn primary" href={`/w/${acct.accountId}/agency?brief=${b.id}`}>Open on Agency desk</Link></div>
+      <p style={{ margin: 0 }}>Client drafts stay private until they&apos;re shared. Review what the client sent in Intake.</p>
+      <div><Link className="btn primary" href={`/agency/intake?client=${acct.accountId}&brief=${b.id}`}>Open in Intake</Link></div>
     </section>
   );
 }
@@ -137,7 +141,9 @@ function BriefForm({ b, queryKey }: { b: Brief; queryKey: unknown[] }) {
   const rid = useRef(newRequestId());
   const values = watch();
   const live = useMemo(() => assessBrief(b.kind, toFields(b.kind, values) as MonthlyFields), [b.kind, values]);
-  const locked = b.status === "accepted";
+  const locked = b.status === "accepted" || !!b.closed_at;
+  const mine = `/api/portal/clients/${acct.accountId}/briefs/${b.id}`;
+  const refresh = [queryKey, ["inbox", acct.accountId], ["briefs", acct.accountId]];
 
 
   const run = async (action: "save" | "partial" | "complete") => {
@@ -206,6 +212,7 @@ function BriefForm({ b, queryKey }: { b: Brief; queryKey: unknown[] }) {
   );
 
   return (
+    <>
     <form className="card stack" onSubmit={handleSubmit(() => run("complete"))} aria-describedby="brief-status">
       {msg && (msg.kind === "ok" ? (
         <Success>
@@ -273,7 +280,10 @@ function BriefForm({ b, queryKey }: { b: Brief; queryKey: unknown[] }) {
           <button type="submit" className="btn primary" disabled={!!busy || uploading}>{busy === "complete" ? "Submitting…" : "Submit complete brief"}</button>
         </div>
       )}
-      {locked && <p className="small muted">This brief was accepted. To change it, ask your agency to open an amendment.</p>}
+      {b.status === "accepted" && !b.amend_requested_at && <p className="small muted">This brief was accepted. Ask your agency to reopen it if something has changed.</p>}
     </form>
+    {b.status === "accepted" && !b.amend_requested_at && <div className="card"><Ask open="Ask to change this brief" label="What needs to change?" send="Send to agency" path={`${mine}/amendment`} body={(reason) => ({ expectedRevision: revision, reason })} refresh={refresh} /></div>}
+    {b.kind === "one_off" && !locked && <div className="card"><Ask open="Cancel this request" label="Why? (optional)" send="Cancel request" optional path={`${mine}/cancel`} body={(reason) => ({ expectedRevision: revision, reason })} refresh={refresh} /></div>}
+    </>
   );
 }

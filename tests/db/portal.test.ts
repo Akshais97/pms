@@ -355,7 +355,9 @@ describe("T06 scope and commercial authority", () => {
     // Six approved deliverables delivered (synthetic: mark released directly).
     for (let i = 0; i < 6; i++) {
       const d = (await createDeliverable(pm, { requestId: rid(), projectId: w.pA, title: `Banner ${i + 1}`, category: "web_banners" })).id;
-      await q(`update portal.deliverables set released_version_id = gen_random_uuid() where id=$1`, [d]);
+      const staff = await w.ctx("staff", w.A);
+      const v = await createVersion(staff, d, { requestId: rid(), fileIds: [await uploadClean(staff, "version", png(4, 4, [i, 1, 1]))], caption: "c", changeNote: "n" });
+      await q(`update portal.deliverables set released_version_id = $2 where id=$1`, [d, v.id]);
       const k = rid();
       await recordDelivery(pm, d, { requestId: k, scopeLineId: lineId });
       await recordDelivery(pm, d, { requestId: rid(), scopeLineId: lineId }); // duplicate delivery ignored

@@ -29,3 +29,6 @@ next-env.d.ts
 
 # Client-owned sample report. Supply it privately to the configured demo deployment.
 /crash.club - SM September 2026 (1).pdf
+
+# Backup of retired demo settings and fixtures (private; never commit)
+demo_backup/

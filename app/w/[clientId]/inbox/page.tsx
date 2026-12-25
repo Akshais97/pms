@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { inPage } from "@/lib/client/in-page";
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/client/api";
@@ -20,7 +21,7 @@ export default function InboxPage() {
   const threadId = sp.get("thread");
   const [search, setSearch] = useState("");
   const q = useInbox();
-  const go = (p: Record<string, string>) => router.push(`/w/${acct.accountId}/inbox?${new URLSearchParams(p).toString()}`, { scroll: false });
+  const go = (p: Record<string, string>) => inPage.push(`/w/${acct.accountId}/inbox?${new URLSearchParams(p).toString()}`);
   const notes = useMemo(() => (q.data?.notifications ?? []).filter((n) => (tab === "mentions" ? n.kind === "mention" : n.kind !== "mention")), [q.data, tab]);
   const threads = (q.data?.threads ?? []).filter((t) => !search || `${t.title} ${t.project_name}`.toLowerCase().includes(search.toLowerCase()));
   const openNote = async (id: string, link: string) => {

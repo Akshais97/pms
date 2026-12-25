@@ -15,13 +15,15 @@ export default async function WorkspaceLayout({ children, params }: { children: 
     user = await requireUser();
   } catch (e) {
     const path = (await headers()).get("x-pathname") ?? `/w/${clientId}/overview`;
-    if (e instanceof ApiError && e.status === 403) redirect("/select");
+    if (!(e instanceof ApiError) || ![401, 403].includes(e.status)) throw e; // An outage is not a signed-out person.
+    if (e.status === 403) redirect("/select");
     redirect(`/?expired=1&return=${encodeURIComponent(path)}`);
   }
   let ctx;
   try {
     ctx = await resolveAccount(user, clientId);
-  } catch {
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e;
     notFound();
   }
   // Agency-only routes answer 404 to client users, decided here before anything streams.
